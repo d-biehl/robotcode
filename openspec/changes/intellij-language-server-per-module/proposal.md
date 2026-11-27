@@ -19,7 +19,7 @@ A PyCharm project can have several modules, each with its own Python interpreter
 - The choice of a module goes away: the detection of the Robot Framework projects among the modules, the notification that asks for a choice, and the setting "Module for RobotCode" on the "General" page.
 - A project with one module behaves as before: one server, one discovery and one profile selection, with that module's interpreter.
 
-Behaviour that users notice, for the release notes (not breaking): in a project with several modules, each module's Robot files are analyzed, discovered and run with the module's own interpreter, Python path and `robot.toml`, each module has its own profile selection, the setting "Module for RobotCode" is gone, and a saved run configuration with an empty working directory runs in its module's folder.
+Behaviour that users notice, for the release notes (not breaking): in a project with several modules, each module's Robot files are analyzed, discovered and run with the module's own interpreter, Python path and `robot.toml`, each module has its own profile selection, and the setting "Module for RobotCode" is gone.
 
 Not part of this change: Robot settings per module, which stay project-wide; one run across several modules; remote and WSL interpreters, which the planned changes `intellij-wsl-language-server` and `intellij-wsl-runs` cover.
 

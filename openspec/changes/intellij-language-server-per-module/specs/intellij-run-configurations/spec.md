@@ -2,7 +2,7 @@
 
 ### Requirement: A run runs in the module of what it runs
 
-A configuration that the plugin creates for a test, task, suite, file or folder SHALL get the module of that file or folder, and SHALL run with the module's interpreter, its roots and the result of its discovery. A configuration added in the Run/Debug Configurations dialog and the configuration template SHALL get the first module of the project, as PyCharm's own Python configurations do.
+A configuration that the plugin creates for a test, task, suite, file or folder SHALL get the module of that file or folder, and SHALL run with the module's interpreter, its roots and the result of its discovery. A configuration added in the Run/Debug Configurations dialog and the configuration template SHALL get the first module that contains Robot Framework files, and without one the first module of the project.
 
 #### Scenario: Gutter run in the second module
 
@@ -12,7 +12,7 @@ A configuration that the plugin creates for a test, task, suite, file or folder 
 #### Scenario: Configuration added in the dialog
 
 - **WHEN** the user adds a Robot Framework run configuration in the Run/Debug Configurations dialog of that project
-- **THEN** its module is `a`, the first module of the project
+- **THEN** its module is `a`, the first module with Robot Framework files
 
 ### Requirement: An empty working directory is the module's folder
 

@@ -108,19 +108,18 @@ Alternative: one selection for all modules: declined by the maintainer on 2026-1
 
 ### A run runs in the module of what it runs
 
-A context configuration gets the module of its file or folder, so it runs with the module's interpreter. An empty working directory means the module's folder, instead of the project folder. A run takes its selection, its top-level suite and the parse-include support from the model of its module's discovery, and the roots of the Robot page from its module. A configuration added with "+" and the template get PyCharm's default module, the first module of the project, as PyCharm's own Python configurations do. A context run of items from several modules is not offered: a run configuration starts one process, and VS Code's way, one run per folder, has no counterpart in PyCharm.
+A context configuration gets the module of its file or folder, so it runs with the module's interpreter. An empty working directory means the module's folder, instead of the project folder. A run takes its selection, its top-level suite and the parse-include support from the model of its module's discovery, and the roots of the Robot page from its module. A configuration added with "+" and the template get the first module with Robot Framework files, and without one the first module, so that they run with an interpreter that has Robot Framework (decided by the maintainer on 2026-11-27 after the review). A context run of items from several modules is not offered: a run configuration starts one process, and VS Code's way, one run per folder, has no counterpart in PyCharm.
 
 ### The module choice goes away
 
 The detection of Robot Framework projects among the modules (`isRobotFrameworkModule` with its `pyproject.toml` and `requirements.txt` part, `resolveModuleChoice`), the notification, the banner text that asks for a choice, and the row "Module for RobotCode" on the "General" page are removed, with the setting `pythonModule`; PyCharm drops its stored value at the next save of `.idea/workspace.xml`. The test which modules are Robot Framework projects is the one of the server start above.
 
-Alternative: keep the choice as the module of configurations added with "+": PyCharm's own default module does that without a RobotCode setting.
+Alternative: keep the choice as the module of configurations added with "+": the first module with Robot Framework files does that without a RobotCode setting.
 
 ## Risks / Trade-offs
 
 - [One process per module costs memory and start time in projects with many modules] → Only modules with Robot Framework files start at opening; the others start with their first opened Robot file.
 - [Several discoveries take longer than one in projects with many modules] → Only the modules whose servers start at opening are discovered, one after another in the background, as the one discovery runs today.
-- [A saved configuration with an empty working directory runs in its module's folder instead of the project folder] → In a project with one module whose content root is the project folder, which is the usual layout, nothing changes; the release notes name it for projects with several modules.
 - [The selection stored so far applies to every module, also to one whose `robot.toml` does not define its names] → That module reports them with "Remove from Selection", which changes the selection of that module only.
 - [The API is experimental in LSP4IJ and may change in a later release] → `verifyPlugin` reports it as experimental usage of LSP4IJ, which the project accepts; the plugin builds against a fixed LSP4IJ version, so a change shows at the next upgrade.
 - [A user with LSP4IJ older than 0.30 gets `NoSuchMethodError` from the manager calls with a root] → IntelliJ cannot require a version of a plugin dependency; LSP4IJ 0.30 is the stable Marketplace version since 2026-11-19, and the IDE updates plugins. The release notes name LSP4IJ 0.30 as needed.
