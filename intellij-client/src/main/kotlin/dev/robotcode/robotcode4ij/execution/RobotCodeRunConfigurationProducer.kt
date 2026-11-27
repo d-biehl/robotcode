@@ -9,6 +9,8 @@ import com.intellij.execution.configurations.runConfigurationType
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.PlatformCoreDataKeys
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleUtilCore
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -99,16 +101,24 @@ private fun selectedElements(project: Project, context: ConfigurationContext): L
     }
 }
 
+/** What a context covers, and the module it belongs to, null outside every module. */
+private class ContextSelections(val module: Module?, val selections: List<ContextSelection>)
+
 /**
  * What a context covers: every selected element when several are selected, else the [lead] element; each once and
- * without elements whose parent is selected too. Null when an element is not a Robot Framework suite, test or task.
+ * without elements whose parent is selected too. Null when an element is not a Robot Framework suite, test or task, or
+ * when the elements belong to several modules, which a run with one interpreter and one folder cannot run.
  */
-private fun contextSelections(
-    project: Project, context: ConfigurationContext, lead: PsiElement?
-): List<ContextSelection>? {
+private fun contextSelections(project: Project, context: ConfigurationContext, lead: PsiElement?): ContextSelections? {
     val elements = if (context.containsMultipleSelection()) selectedElements(project, context) else listOfNotNull(lead)
+    val modules = elements.map { ModuleUtilCore.findModuleForPsiElement(it) }.distinct()
+    if (modules.size > 1) {
+        return null
+    }
+    val module = modules.singleOrNull()
     val selections = elements.map { contextSelection(project, it) ?: return null }
-    return reduceSelections(selections, project.testManger.testItems).ifEmpty { null }
+    val reduced = reduceSelections(selections, project.testManger.testItemsOf(module)).ifEmpty { null } ?: return null
+    return ContextSelections(module, reduced)
 }
 
 private fun workingDirectory(configuration: RobotCodeRunConfiguration): Path? = try {
@@ -117,11 +127,12 @@ private fun workingDirectory(configuration: RobotCodeRunConfiguration): Path? = 
     null
 }
 
-/** Writes the target of [selections]: one item or path, or one target for several of them. */
+/** Writes the target of [selections] of [module]: one item or path, or one target for several of them. */
 private fun writeTarget(
-    options: RobotCodeRunConfigurationOptions, selections: List<ContextSelection>, project: Project, base: Path?
+    options: RobotCodeRunConfigurationOptions, selections: List<ContextSelection>, module: Module?, project: Project,
+    base: Path?
 ): Boolean {
-    val model = project.testManger.testItems
+    val model = project.testManger.testItemsOf(module)
     val single = selections.singleOrNull()
     if (single?.item != null) {
         setContextTarget(options, single.item, model)
@@ -149,8 +160,11 @@ class RobotCodeRunConfigurationProducer : LazyRunConfigurationProducer<RobotCode
         if (project.isRobotCodeDisabled) {
             return false
         }
-        val selections = contextSelections(project, context, sourceElement.get()) ?: return false
-        if (!writeTarget(configuration.options, selections, project, workingDirectory(configuration))) {
+        val selected = contextSelections(project, context, sourceElement.get()) ?: return false
+        // the module of what it runs, whose interpreter and folder the run uses
+        selected.module?.let { configuration.module = it }
+        val base = workingDirectory(configuration)
+        if (!writeTarget(configuration.options, selected.selections, selected.module, project, base)) {
             return false
         }
         configuration.setGeneratedName()
@@ -166,10 +180,14 @@ class RobotCodeRunConfigurationProducer : LazyRunConfigurationProducer<RobotCode
             return false
         }
         val selections = contextSelections(project, context, context.psiLocation) ?: return false
+        if (selections.module != null && selections.module != configuration.module) {
+            return false
+        }
         
         // compared by kind and name or path, so that line shifts and refreshed discovery items still match
         val expected = RobotCodeRunConfigurationOptions()
-        return writeTarget(expected, selections, project, workingDirectory(configuration)) &&
+        val base = workingDirectory(configuration)
+        return writeTarget(expected, selections.selections, selections.module, project, base) &&
             sameTarget(configuration.options, expected)
     }
     

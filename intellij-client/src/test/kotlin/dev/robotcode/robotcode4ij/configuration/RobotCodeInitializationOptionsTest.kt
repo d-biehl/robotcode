@@ -6,6 +6,7 @@ import com.intellij.openapi.project.getProjectDataPath
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import dev.robotcode.robotcode4ij.lsp.RobotCodeLanguageClient
+import dev.robotcode.robotcode4ij.rootPythonPath
 import org.eclipse.lsp4j.ConfigurationItem
 import org.eclipse.lsp4j.ConfigurationParams
 import java.net.URI
@@ -38,7 +39,10 @@ class RobotCodeInitializationOptionsTest : BasePlatformTestCase() {
         try {
             val options = RobotCodeServerSettingsMapper.toInitializationOptions(project)
 
-            assertEquals(JsonArray().apply { add("libs") }, options["pythonPath"])
+            // the roots of the light test's module follow the entries of "Python path"
+            val entries = listOf("libs") + project.rootPythonPath(module = module)
+            val pythonPath = JsonArray().apply { entries.forEach(::add) }
+            assertEquals(pythonPath, options["pythonPath"])
             assertEquals(JsonObject().apply { addProperty("STAGE", "dev") }, options["env"])
         } finally {
             // the light test project is shared by the tests of this class
@@ -50,7 +54,7 @@ class RobotCodeInitializationOptionsTest : BasePlatformTestCase() {
     fun testDefaultSettingsGiveAnEmptyPythonPathAndEnvironment() {
         val options = RobotCodeServerSettingsMapper.toInitializationOptions(project)
 
-        assertEquals(JsonArray(), options["pythonPath"])
+        assertEquals(JsonArray().apply { project.rootPythonPath(module = module).forEach(::add) }, options["pythonPath"])
         assertEquals(JsonObject(), options["env"])
         assertEquals(setOf("storageUri", "pythonPath", "env", "settings"), options.keySet())
     }

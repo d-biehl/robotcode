@@ -2,10 +2,13 @@ package dev.robotcode.robotcode4ij.configuration
 
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
+import dev.robotcode.robotcode4ij.firstModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The profile list of `robot.toml` without a selection, which the warning of run configurations and the actions that
@@ -69,10 +72,18 @@ internal class ProfileListCache(
 
 // The platform cancels the scope when the project closes or the plugin is unloaded.
 @Service(Service.Level.PROJECT)
-private class RobotCodeProfileListService(project: Project, scope: CoroutineScope) {
-    val cache = ProfileListCache(scope) { project.readProfileListInBackground(listOf()) }
+private class RobotCodeProfileListService(private val project: Project, private val scope: CoroutineScope) {
+    // by the name of the module
+    private val caches = ConcurrentHashMap<String, ProfileListCache>()
+
+    fun cacheOf(module: Module): ProfileListCache {
+        return caches.computeIfAbsent(module.name) {
+            ProfileListCache(scope) { project.readProfileListInBackground(module, listOf()) }
+        }
+    }
 }
 
-/** The cached profile list of the project. */
-internal val Project.profileListCache: ProfileListCache
-    get() = service<RobotCodeProfileListService>().cache
+/** The cached profile list of [module], or without [module] of the project's first module; none without modules. */
+internal fun Project.profileListCacheOf(module: Module?): ProfileListCache? {
+    return (module ?: firstModule)?.let { service<RobotCodeProfileListService>().cacheOf(it) }
+}

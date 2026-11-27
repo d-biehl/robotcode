@@ -1,21 +1,23 @@
 package dev.robotcode.robotcode4ij.configuration
 
-import com.intellij.openapi.application.WriteAction
-import com.intellij.openapi.projectRoots.ProjectJdkTable
-import com.intellij.openapi.roots.ModuleRootModificationUtil
-import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.progress.runBlockingMaybeCancellable
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.HeavyPlatformTestCase
+import com.intellij.testFramework.IndexingTestUtil
+import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.PsiTestUtil
 import com.intellij.util.ui.UIUtil
-import com.jetbrains.python.sdk.PythonSdkType
 import dev.robotcode.robotcode4ij.RobotCodeBundle
-import dev.robotcode.robotcode4ij.RobotCodeSettingsListener
+import dev.robotcode.robotcode4ij.detectRobotModules
+import dev.robotcode.robotcode4ij.robotModules
 import java.io.File
 import javax.swing.JLabel
 
-/** The row "Module for RobotCode" of the "General" page, in projects with real modules. */
+/** The "Profiles" rows of the "General" page, one for each module with Robot Framework files. */
 class RobotCodeGeneralPageModulesTest : HeavyPlatformTestCase() {
 
-    private val settings get() = RobotCodePersonalConfiguration.getInstance(project)
     private val configurables = mutableListOf<RobotCodeGeneralConfigurable>()
 
     override fun tearDown() {
@@ -28,63 +30,65 @@ class RobotCodeGeneralPageModulesTest : HeavyPlatformTestCase() {
         }
     }
 
-    // a module with a Python interpreter whose path does not exist, so that its check starts no process
-    private fun moduleWithInterpreter(name: String) {
-        val sdk = ProjectJdkTable.getInstance().createSdk("Python $name", PythonSdkType.getInstance())
-        val modificator = sdk.sdkModificator
-        modificator.homePath = File(createTempDirectory(), "python").path
-        WriteAction.run<Throwable> {
-            modificator.commitChanges()
-            ProjectJdkTable.getInstance().addJdk(sdk, testRootDisposable)
-        }
-        ModuleRootModificationUtil.setModuleSdk(createModule(name), sdk)
+    // a module with the folder [name] as content root, which holds a suite, and that suite
+    private fun robotModule(name: String): Pair<Module, VirtualFile> {
+        val folder = File(createTempDirectory(), name).apply { mkdirs() }
+        val suite = File(folder, "suite.robot").apply { writeText("*** Test Cases ***\nFirst\n    No Operation\n") }
+        val lfs = LocalFileSystem.getInstance()
+        val module = createModule(name)
+        PsiTestUtil.addContentRoot(module, lfs.refreshAndFindFileByIoFile(folder)!!)
+        return module to lfs.refreshAndFindFileByIoFile(suite)!!
     }
 
-    // the page and the combo box of its row, the only one on the page
-    private fun page(): Pair<RobotCodeGeneralConfigurable, ComboBox<*>> {
+    // the texts of the page's labels
+    private fun labels(): List<String> {
         val configurable = RobotCodeGeneralConfigurable(project).also { configurables += it }
         val panel = configurable.createComponent()
         configurable.reset()
-        val label = UIUtil.uiTraverser(panel).filterIsInstance<JLabel>()
-            .single { it.text == RobotCodeBundle.message("settings.general.pythonModule") }
-        val box = UIUtil.uiTraverser(panel).filterIsInstance<ComboBox<*>>().single()
-        assertEquals(label.isVisible, box.isVisible)
-        return configurable to box
+        return UIUtil.uiTraverser(panel).filterIsInstance<JLabel>().map { it.text.orEmpty() }.toList()
     }
 
-    fun testRowIsHiddenWithOneModuleAndShownWithTwo() {
-        moduleWithInterpreter("ModuleA")
-        assertFalse(page().second.isVisible)
+    fun testEachModuleWithRobotFrameworkFilesHasItsOwnSelection() {
+        robotModule("a")
+        robotModule("b")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        // as the language server manager finds them when the project opens
+        runBlockingMaybeCancellable { project.detectRobotModules() }
+        RobotCodePersonalConfiguration.getInstance(project).setProfiles("b", listOf("ci"))
 
-        moduleWithInterpreter("ModuleB")
-        val box = page().second
+        val labels = labels()
 
-        assertTrue(box.isVisible)
-        val items = (0 until box.itemCount).map { box.getItemAt(it) }
-        assertEquals(listOf("ModuleA", "ModuleB"), items.sortedBy { it.toString() })
+        assertContainsElements(
+            labels,
+            RobotCodeBundle.message("settings.general.profilesOfModule", "a"),
+            RobotCodeBundle.message("settings.general.profilesOfModule", "b"),
+            RobotCodeBundle.message("settings.general.profiles.default"),
+            "ci"
+        )
+        // the default module of the test project has no Robot Framework files
+        assertDoesntContain(labels, RobotCodeBundle.message("settings.general.profilesOfModule", module.name))
     }
 
-    fun testApplyStoresTheSelectedModuleAndAnnouncesASettingsChange() {
-        settings.pythonModule = "ModuleA"
-        moduleWithInterpreter("ModuleA")
-        moduleWithInterpreter("ModuleB")
-        var settingsChanges = 0
-        project.messageBus.connect(testRootDisposable)
-            .subscribe(RobotCodeSettingsListener.TOPIC, RobotCodeSettingsListener { settingsChanges++ })
-        val (configurable, box) = page()
-        assertEquals("ModuleA", box.selectedItem)
-        assertFalse(configurable.isModified)
+    // the search starts on its own, also when nothing else has started it, such as the opening of the project
+    fun testTheModulesWithRobotFrameworkFilesAreFoundOnTheirOwn() {
+        val (a, _) = robotModule("a")
+        val (b, _) = robotModule("b")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
 
-        box.selectedItem = "ModuleB"
-        assertTrue(configurable.isModified)
-        box.selectedItem = "ModuleA"
-        assertFalse(configurable.isModified)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "the modules with Robot Framework files were not looked for", { project.robotModules().size == 2 }, 10
+        )
+        assertSameElements(project.robotModules(), a, b)
+    }
 
-        box.selectedItem = "ModuleB"
-        configurable.apply()
+    fun testSelectConfigurationProfilesOffersTheModuleOfTheSelectedFileFirst() {
+        val (a, _) = robotModule("a")
+        val (b, suiteB) = robotModule("b")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        // as the language server manager finds them when the project opens
+        runBlockingMaybeCancellable { project.detectRobotModules() }
 
-        assertEquals("ModuleB", settings.pythonModule)
-        assertEquals(1, settingsChanges)
-        assertFalse(configurable.isModified)
+        assertEquals(listOf(b, a), project.profileModuleChoice(suiteB))
+        assertSameElements(project.profileModuleChoice(null), a, b)
     }
 }

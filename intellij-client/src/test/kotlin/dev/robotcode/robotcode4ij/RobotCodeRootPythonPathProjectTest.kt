@@ -55,7 +55,7 @@ class RobotCodeRootPythonPathProjectTest : HeavyPlatformTestCase() {
     // what the running server and the last discovery got, built while the interpreter counts as usable
     private fun snapshots(): Pair<ServerSnapshot?, DiscoverySnapshot?> {
         val environment = project.robotCodeEnvironment
-        val interpreter = environment.projectInterpreter
+        val interpreter = environment.interpreterOf(module)
         PlatformTestUtil.waitWithEventsDispatching(
             "the environment check did not end", { environment.state(interpreter) !is EnvironmentState.Checking }, 10
         )

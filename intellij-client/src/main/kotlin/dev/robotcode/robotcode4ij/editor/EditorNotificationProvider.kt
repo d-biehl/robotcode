@@ -8,17 +8,18 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.EditorNotificationProvider
 import com.intellij.ui.EditorNotifications
-import dev.robotcode.robotcode4ij.EnvironmentResult
 import dev.robotcode.robotcode4ij.EnvironmentState
+import dev.robotcode.robotcode4ij.InterpreterOwner
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.RobotResourceFileType
 import dev.robotcode.robotcode4ij.RobotSuiteFileType
 import dev.robotcode.robotcode4ij.actions.RobotCodeConfigurePythonInterpreterAction
 import dev.robotcode.robotcode4ij.isRobotCodeDisabled
+import dev.robotcode.robotcode4ij.lsp.RobotCodeModuleWorkspaceFolderStrategy
+import dev.robotcode.robotcode4ij.lsp.langServerManager
 import dev.robotcode.robotcode4ij.restartAll
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
 import dev.robotcode.robotcode4ij.setRobotCodeDisabled
-import dev.robotcode.robotcode4ij.useRobotCodeModule
 import org.jetbrains.annotations.TestOnly
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Function
@@ -28,7 +29,9 @@ import javax.swing.JComponent
  * The text of the banner for an interpreter that RobotCode cannot use: the result of the check. It names what is
  * missing, not how to install it; which tool and which version a project uses for that is the project's decision.
  */
-internal fun bannerText(state: EnvironmentState): String = "<html>" + StringUtil.escapeXmlEntities(state.message) + "</html>"
+internal fun bannerText(state: EnvironmentState, owner: InterpreterOwner = InterpreterOwner.Project): String {
+    return "<html>" + StringUtil.escapeXmlEntities(state.messageFor(owner)) + "</html>"
+}
 
 @Suppress("DialogTitleCapitalization")
 class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
@@ -51,14 +54,12 @@ class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
             return null
         }
 
-        // never waits for the check; the banner is updated when the result arrives
+        // never waits for the check; the banner is updated when the result arrives. It names the interpreter of the
+        // module whose server serves the file; a file that no server serves gets none.
         val environment = project.robotCodeEnvironment
-        val (interpreter, state) = environment.projectInterpreterAndState
-        val result = (state as? EnvironmentState.Checked)?.result
-        // RobotCode starts nothing until a module is chosen, so this banner cannot be closed
-        if (result is EnvironmentResult.ModuleNotChosen) {
-            return moduleChoicePanel(project, state, result.candidates)
-        }
+        val module = RobotCodeModuleWorkspaceFolderStrategy.servingModule(file, project) ?: return null
+        val interpreter = environment.interpreterOf(module)
+        val state = environment.state(interpreter)
         if (project.locationHash in dismissed) {
             return null
         }
@@ -71,12 +72,12 @@ class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
 
         return Function { editor ->
             val panel = EditorNotificationPanel(editor, EditorNotificationPanel.Status.Warning)
-            panel.text = bannerText(state)
+            panel.text = bannerText(state, environment.ownerOf(module))
             panel.createActionLabel(RobotCodeBundle.message("python.banner.configure")) {
                 RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(project)
             }
             panel.createActionLabel(RobotCodeBundle.message("python.banner.retry")) {
-                project.restartAll(reset = true)
+                project.langServerManager.retry(module)
             }
             panel.createActionLabel(RobotCodeBundle.message("python.banner.disable")) {
                 project.setRobotCodeDisabled(true)
@@ -84,24 +85,6 @@ class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
             panel.setCloseAction {
                 dismissed.add(project.locationHash)
                 EditorNotifications.getInstance(project).updateAllNotifications()
-            }
-            panel
-        }
-    }
-
-    // the request to choose one of the modules that are Robot Framework projects, with an action for each
-    private fun moduleChoicePanel(
-        project: Project,
-        state: EnvironmentState,
-        candidates: List<String>
-    ): Function<in FileEditor, out JComponent?> {
-        return Function { editor ->
-            val panel = EditorNotificationPanel(editor, EditorNotificationPanel.Status.Warning)
-            panel.text = bannerText(state)
-            candidates.forEach { name ->
-                panel.createActionLabel(RobotCodeBundle.message("python.module.use", name)) {
-                    project.useRobotCodeModule(name)
-                }
             }
             panel
         }

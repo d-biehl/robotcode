@@ -103,13 +103,15 @@ class RobotCodeDiscoveryEngineTest : BasePlatformTestCase() {
         val notes = myFixture.addFileToProject("notes.txt", "").virtualFile
         val folder = myFixture.addFileToProject("folder/inner.robot", "").virtualFile.parent
         manager.setTestItemsForTests(arrayOf(suiteFor(known)))
+        // the full discovery of the light test's module
+        val full = DiscoveryWork(setOf(module.name), emptySet())
 
-        assertEquals(DiscoveryWork(false, setOf(known.uri)), manager.discoveryWork(listOf(change(known))))
-        assertEquals(DiscoveryWork(true, emptySet()), manager.discoveryWork(listOf(change(unknown))))
-        assertEquals(DiscoveryWork(true, emptySet()), manager.discoveryWork(listOf(VFileDeleteEvent(null, known))))
-        assertEquals(DiscoveryWork(true, emptySet()), manager.discoveryWork(listOf(VFileDeleteEvent(null, folder))))
+        assertEquals(DiscoveryWork(emptySet(), setOf(known.uri)), manager.discoveryWork(listOf(change(known))))
+        assertEquals(full, manager.discoveryWork(listOf(change(unknown))))
+        assertEquals(full, manager.discoveryWork(listOf(VFileDeleteEvent(null, known))))
+        assertEquals(full, manager.discoveryWork(listOf(VFileDeleteEvent(null, folder))))
         assertEquals(
-            DiscoveryWork(true, emptySet()),
+            full,
             manager.discoveryWork(
                 listOf(VFilePropertyChangeEvent(null, notes, VirtualFile.PROP_NAME, "notes.txt", "renamed.robot"))
             )

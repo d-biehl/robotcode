@@ -14,6 +14,7 @@ import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.util.ProgramParametersConfigurator
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.util.JDOMExternalizerUtil
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFileSystemItem
@@ -22,15 +23,18 @@ import com.intellij.util.IncorrectOperationException
 import com.jetbrains.python.run.AbstractPythonRunConfiguration
 import com.jetbrains.python.run.DebugAwareConfiguration
 import dev.robotcode.robotcode4ij.EnvironmentState
+import dev.robotcode.robotcode4ij.InterpreterOwner
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.actions.RobotCodeConfigurePythonInterpreterAction
 import dev.robotcode.robotcode4ij.configuration.ProfileList
 import dev.robotcode.robotcode4ij.configuration.RobotCodePersonalConfiguration
-import dev.robotcode.robotcode4ij.configuration.profileListCache
+import dev.robotcode.robotcode4ij.configuration.profileListCacheOf
 import dev.robotcode.robotcode4ij.debugging.PYTHON_SESSION_RUN_STATE
 import dev.robotcode.robotcode4ij.pythonInterpreterOf
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
-import dev.robotcode.robotcode4ij.robotPythonModule
+import dev.robotcode.robotcode4ij.firstModule
+import dev.robotcode.robotcode4ij.moduleFolder
+import dev.robotcode.robotcode4ij.robotModules
 import dev.robotcode.robotcode4ij.testing.testManger
 import org.jdom.Element
 import java.nio.file.InvalidPathException
@@ -50,11 +54,12 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
         applyRobotCodeDefaults()
     }
 
-    // runs as before: the interpreter that RobotCode uses for the language server, the project folder as working
-    // directory and no PYTHONPATH entries from the project's roots; earlier versions stored no interpreter options,
-    // which PyCharm's editor needs as a value
+    // the first module with Robot Framework files, else the first module of the project, whose folder is the working
+    // directory while the field is empty, and no PYTHONPATH entries from the project's roots; earlier versions stored no
+    // interpreter options, which PyCharm's editor needs as a value; a context configuration gets the module of what it
+    // runs
     private fun applyRobotCodeDefaults() {
-        project.robotPythonModule?.let { setModule(it) }
+        (project.robotModules().firstOrNull() ?: project.firstModule)?.let { setModule(it) }
         isUseModuleSdk = true
         interpreterOptions = ""
         workingDirectory = ""
@@ -102,12 +107,12 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
 
             // the Runnable fix, because the constructor with ConfigurationQuickFix is experimental
             is EnvironmentState.Checked -> if (state.isUsable) null else RuntimeConfigurationError(
-                state.messageFor(environment.ownerOf(interpreter)),
+                state.messageFor(InterpreterOwner.RunConfiguration),
                 Runnable { RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(project) }
             )
 
             is EnvironmentState.Failed ->
-                RuntimeConfigurationWarning(state.messageFor(environment.ownerOf(interpreter)))
+                RuntimeConfigurationWarning(state.messageFor(InterpreterOwner.RunConfiguration))
             EnvironmentState.Checking -> null
         }
     }
@@ -132,12 +137,11 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
             }
 
             RobotRunTargetKind.SELECTION -> {
-                // discovery runs with the profiles of the project, and other profiles can find other items
-                val projectProfiles = RobotCodePersonalConfiguration.getInstance(project).profiles.toList()
-                if (resolveRunProfiles(options.profilesKind, options.profiles, projectProfiles) != projectProfiles) {
+                // discovery runs with the profiles of the module, and other profiles can find other items
+                if (runProfiles() != RobotCodePersonalConfiguration.getInstance(project).profilesOf(module)) {
                     return null
                 }
-                val stale = staleSelectionItems(options.selection, project.testManger.testItems)
+                val stale = staleSelectionItems(options.selection, project.testManger.testItemsOf(module))
                 stale.takeIf { it.isNotEmpty() }?.let {
                     RuntimeConfigurationWarning(
                         RobotCodeBundle.message("run.target.selection.stale", quoted(it), it.size)
@@ -147,8 +151,14 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
         }
     }
 
+    /** The profiles that a run gets as `-p`: "Module selection" is the selection of the module as it is now. */
+    internal fun runProfiles(): List<String> {
+        val selection = RobotCodePersonalConfiguration.getInstance(project).profilesOf(module)
+        return resolveRunProfiles(options.profilesKind, options.profiles, selection)
+    }
+
     private fun unknownProfilesProblem(): RuntimeConfigurationException? {
-        val unknown = unknownProfiles(options, project.profileListCache.cached)
+        val unknown = unknownProfiles(options, project.profileListCacheOf(module)?.cached)
         if (unknown.isEmpty()) {
             return null
         }
@@ -169,6 +179,14 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
     internal var sessionIcon: Icon? = null
 
     override fun getIcon(): Icon? = sessionIcon ?: super.getIcon()
+
+    // an empty working directory is the folder of the configuration's module, so that its robot.toml applies
+    override fun getWorkingDirectorySafe(): String {
+        if (workingDirectory.isNullOrEmpty()) {
+            module?.let { moduleFolder(it) }?.let { return FileUtil.toSystemDependentName(it) }
+        }
+        return super.getWorkingDirectorySafe()
+    }
 
     private fun workingDirectoryPath(): Path? = try {
         Path.of(workingDirectorySafe)

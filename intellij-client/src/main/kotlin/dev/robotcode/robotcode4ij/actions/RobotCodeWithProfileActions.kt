@@ -13,6 +13,7 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
@@ -22,7 +23,7 @@ import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.configuration.ProfileInfo
 import dev.robotcode.robotcode4ij.configuration.ProfileList
 import dev.robotcode.robotcode4ij.configuration.ProfileListResult
-import dev.robotcode.robotcode4ij.configuration.profileListCache
+import dev.robotcode.robotcode4ij.configuration.profileListCacheOf
 import dev.robotcode.robotcode4ij.configuration.readProfileList
 import dev.robotcode.robotcode4ij.execution.RobotCodeRunConfiguration
 import dev.robotcode.robotcode4ij.execution.RobotCodeRunConfigurationProducer
@@ -65,7 +66,8 @@ abstract class RobotCodeWithProfileAction(private val executor: () -> Executor) 
         // an existing configuration with the same target, as a context run would reuse it, or a new one
         val settings = producer.findExistingConfiguration(context) ?: fromContext(context) ?: return
         val title = templatePresentation.text.removeSuffix("...")
-        val list = profileList(project, title) ?: return
+        val module = (settings.configuration as? RobotCodeRunConfiguration)?.module
+        val list = profileList(project, module, title) ?: return
         if (list.profiles.isEmpty()) {
             val text = list.messages.joinToString("\n").ifEmpty { RobotCodeBundle.message("profiles.none") }
             Messages.showInfoMessage(project, text, title)
@@ -88,11 +90,12 @@ abstract class RobotCodeWithProfileAction(private val executor: () -> Executor) 
             ?.configurationSettings
     }
 
-    // the cached list, or the list read now with a progress that can be cancelled
-    private fun profileList(project: Project, title: String): ProfileList? {
-        project.profileListCache.cached?.let { return it }
-        return when (val result = project.readProfileList(listOf())) {
-            is ProfileListResult.Read -> result.list.also { project.profileListCache.store(it) }
+    // the cached list of [module], or the list read now with a progress that can be cancelled
+    private fun profileList(project: Project, module: Module?, title: String): ProfileList? {
+        val cache = project.profileListCacheOf(module)
+        cache?.cached?.let { return it }
+        return when (val result = project.readProfileList(module, listOf())) {
+            is ProfileListResult.Read -> result.list.also { cache?.store(it) }
             is ProfileListResult.Error -> {
                 Messages.showErrorDialog(project, result.message, title)
                 null

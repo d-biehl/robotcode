@@ -155,16 +155,20 @@ class RobotCodeRunConfigurationEditor(configuration: RobotCodeRunConfiguration) 
         fragments.removeIf { it.id == "justMyCode" }
 
         val hasModule = { runConfiguration.module != null }
-        // the working directory as the editor shows it, also before Apply; runs start in it
-        val workingDirectory = {
+        // the configuration as the editor shows it, also before Apply
+        fun edited(): RobotCodeRunConfiguration {
             val configuration = runConfiguration.clone() as RobotCodeRunConfiguration
             try {
                 applyEditorTo(configuration)
             } catch (_: ConfigurationException) {
                 // the stored values stand in for fields that cannot be applied
             }
+            return configuration
+        }
+        // the working directory as the editor shows it; runs start in it
+        val workingDirectory = {
             try {
-                Path.of(configuration.workingDirectorySafe)
+                Path.of(edited().workingDirectorySafe)
             } catch (_: InvalidPathException) {
                 null
             }
@@ -183,7 +187,9 @@ class RobotCodeRunConfigurationEditor(configuration: RobotCodeRunConfiguration) 
         target.setValidation { configuration -> targetPanel.validate(configuration.options) }
         addToFragmentsBeforeEditors(fragments, target)
         // in this order after the target; inserting each before PyCharm's editors would reverse them
-        val options = robotOptionFragments(runConfiguration.project, hasModule, workingDirectory) + runDebugFragments()
+        val options = robotOptionFragments(
+            runConfiguration.project, hasModule, workingDirectory, { edited().module }
+        ) + runDebugFragments()
         fragments.addAll(fragments.indexOf(target) + 1, options)
     }
 }

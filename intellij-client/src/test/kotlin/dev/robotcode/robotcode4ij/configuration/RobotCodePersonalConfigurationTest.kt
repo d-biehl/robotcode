@@ -26,7 +26,10 @@ class RobotCodePersonalConfigurationTest {
             languageServerExtraArgs = "--log --log-level INFO"
             profiles = mutableListOf("dev", "ci")
             disableExtension = true
-            pythonModule = "ModuleB"
+            moduleProfiles = mutableListOf(RobotCodePersonalConfiguration.ModuleProfiles().apply {
+                module = "ModuleB"
+                profiles = mutableListOf("ci")
+            })
         }
 
         val restored = XmlSerializer.deserialize(

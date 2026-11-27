@@ -14,9 +14,8 @@ import dev.robotcode.robotcode4ij.configuration.RobotCodeProjectConfiguration
 internal data class ModulePythonRoots(val contentRoots: List<String>, val sourceRoots: List<String>)
 
 /**
- * The Python path entries for the roots of [modules], the module whose interpreter RobotCode uses first, then the
- * modules it depends on: all content roots before all source roots, as PyCharm's Python run configurations order them,
- * each folder once.
+ * The Python path entries for the roots of [modules], the module itself first, then the modules it depends on: all
+ * content roots before all source roots, as PyCharm's Python run configurations order them, each folder once.
  */
 internal fun rootPythonPathEntries(
     modules: List<ModulePythonRoots>, addContentRoots: Boolean, addSourceRoots: Boolean
@@ -33,16 +32,19 @@ internal fun rootPythonPathEntries(
 
 /**
  * The Python path entries that the switches of the "Robot" page add: the content roots and the source roots, test
- * source roots included, of the module whose interpreter RobotCode uses and of the modules it depends on. The entries
- * of "Python path" come before them.
+ * source roots included, of [module] and of the modules it depends on, or without [module] of the project's first
+ * module. The entries of "Python path" come before them.
  */
-internal fun Project.rootPythonPath(state: RobotCodeProjectConfiguration.ProjectState = robotSettings): List<String> {
+internal fun Project.rootPythonPath(
+    state: RobotCodeProjectConfiguration.ProjectState = robotSettings,
+    module: Module? = null
+): List<String> {
     if (!state.robotAddContentRoots && !state.robotAddSourceRoots) {
         return emptyList()
     }
     // called from LSP4IJ's threads, the restart manager and the start of runs and discoveries
     return runReadActionBlocking {
-        robotPythonModule?.let { rootPythonPath(it, state) }.orEmpty()
+        (module ?: firstModule)?.let { rootPythonPath(it, state) }.orEmpty()
     }
 }
 

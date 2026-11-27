@@ -23,7 +23,7 @@ class RobotCodeSelectionCheckTest : BasePlatformTestCase() {
     fun testTheNotificationNamesTheProfileAndOffersTheFixes() {
         select("typo")
 
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
 
         val notification = check.notification!!
         assertEquals("RobotCode cannot find the selected profile", notification.title)
@@ -39,7 +39,7 @@ class RobotCodeSelectionCheckTest : BasePlatformTestCase() {
     fun testTheNotificationNamesSeveralProfiles() {
         select("typo", "ci-*")
 
-        check.report(listOf("typo", "ci-*"))
+        check.report(module, listOf("typo", "ci-*"))
 
         val notification = check.notification!!
         assertEquals("RobotCode cannot find the selected profiles", notification.title)
@@ -51,29 +51,29 @@ class RobotCodeSelectionCheckTest : BasePlatformTestCase() {
 
     fun testOneNotificationPerSelection() {
         select("typo", "other")
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
         val first = check.notification!!
 
         // the same names show nothing new
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
         assertSame(first, check.notification)
 
         // other names replace it
-        check.report(listOf("other"))
+        check.report(module, listOf("other"))
         assertTrue(first.isExpired)
         assertNotSame(first, check.notification)
     }
 
     fun testASelectionThatIsValidAgainExpiresTheNotification() {
         select("typo")
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
         val first = check.notification!!
 
-        check.report(emptyList())
+        check.report(module, emptyList())
 
         assertTrue(first.isExpired)
         // the same name later shows a notification again
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
         assertNotSame(first, check.notification)
         assertFalse(check.notification!!.isExpired)
     }
@@ -82,7 +82,7 @@ class RobotCodeSelectionCheckTest : BasePlatformTestCase() {
     fun testNamesThatTheSelectionDoesNotContainAreNotReported() {
         select("dev")
 
-        check.report(listOf("typo"))
+        check.report(module, listOf("typo"))
 
         assertTrue(check.notification?.isExpired ?: true)
     }

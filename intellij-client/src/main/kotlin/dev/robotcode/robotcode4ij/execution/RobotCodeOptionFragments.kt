@@ -6,6 +6,7 @@ import com.intellij.ide.macro.MacrosDialog
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
@@ -28,7 +29,7 @@ import com.intellij.util.ui.ListTableModel
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.configuration.chooseProfiles
 import dev.robotcode.robotcode4ij.configuration.openOutputLabel
-import dev.robotcode.robotcode4ij.configuration.profileListCache
+import dev.robotcode.robotcode4ij.configuration.profileListCacheOf
 import java.awt.event.ItemEvent
 import java.nio.file.Path
 import java.util.function.Predicate
@@ -98,7 +99,7 @@ private fun optionFragment(
  * the [workingDirectory].
  */
 internal fun robotOptionFragments(
-    project: Project, hasModule: () -> Boolean, workingDirectory: () -> Path?
+    project: Project, hasModule: () -> Boolean, workingDirectory: () -> Path?, module: () -> Module?
 ): List<RobotFragment> {
     // a list of entries in the field of the target's lists: separated by spaces, quoted when they contain spaces; a
     // list of paths has macros and a button that adds what the [chooser] picks
@@ -209,10 +210,10 @@ internal fun robotOptionFragments(
         { configuration, value -> configuration.options.dryRun = value }
     )
 
-    // the warning about profiles that robot.toml no longer defines checks against the cached list
+    // the warning about profiles that robot.toml no longer defines checks against the cached list of the module
     fun readProfileList() {
         if (!project.isDefault) {
-            project.profileListCache.readInBackground()
+            project.profileListCacheOf(module())?.readInBackground()
         }
     }
 
@@ -252,7 +253,7 @@ internal fun robotOptionFragments(
         // settings for new projects have no robot.toml to read profiles from
         if (!project.isDefault) {
             button(RobotCodeBundle.message("run.options.profiles.select")) {
-                project.chooseProfiles(parseTargetEntries(profilesField.text)) { cleaned ->
+                project.chooseProfiles(module(), parseTargetEntries(profilesField.text)) { cleaned ->
                     profilesField.text = joinTargetEntries(cleaned)
                 }?.let { profilesField.text = joinTargetEntries(it) }
             }.visibleIf(custom)

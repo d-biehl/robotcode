@@ -2,10 +2,12 @@ package dev.robotcode.robotcode4ij.configuration
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.getProjectDataPath
 import com.intellij.util.execution.ParametersListUtil
 import dev.robotcode.robotcode4ij.rootPythonPath
+import java.security.MessageDigest
 
 /**
  * The settings below the `robotcode` key that the language server reads with `workspace/configuration`.
@@ -164,9 +166,10 @@ object RobotCodeServerSettingsMapper {
     // Without serializeNulls, so settings without a value, such as the header style, are left out.
     private val gson = Gson()
 
-    fun toJsonTree(project: Project): JsonObject {
+    /** The settings tree for the language server of [module], or without [module] for the project's one. */
+    fun toJsonTree(project: Project, module: Module? = null): JsonObject {
         val state = RobotCodeProjectConfiguration.getInstance(project).state
-        return toJsonTree(state, project.rootPythonPath(state))
+        return toJsonTree(state, project.rootPythonPath(state, module))
     }
 
     /**
@@ -249,19 +252,31 @@ object RobotCodeServerSettingsMapper {
     }
 
     /**
-     * The initialization options of the `initialize` request: the storage folder of the project, which the server keeps
+     * The initialization options of the `initialize` request: the storage folder of the server, which the server keeps
      * its analysis cache in unless the cache location is the project folder, the Python path and environment variables
-     * that the server applies before it checks Robot Framework, and the settings tree.
+     * that the server applies before it checks Robot Framework, and the settings tree. The server of [module] gets a
+     * storage folder of its own, so that two server processes never write the same cache files.
      */
-    fun toInitializationOptions(project: Project): JsonObject {
-        val settings = toJsonTree(project)
+    fun toInitializationOptions(project: Project, module: Module? = null): JsonObject {
+        val settings = toJsonTree(project, module)
         val robot = settings.getAsJsonObject("robotcode").getAsJsonObject("robot")
+        val storage = project.getProjectDataPath("robotcode").let { folder ->
+            module?.let { folder.resolve(storageFolderName(it.name)) } ?: folder
+        }
         return JsonObject().apply {
-            addProperty("storageUri", project.getProjectDataPath("robotcode").toUri().toString())
+            addProperty("storageUri", storage.toUri().toString())
             add("pythonPath", robot["pythonPath"].deepCopy())
             add("env", robot["env"].deepCopy())
             add("settings", settings)
         }
+    }
+
+    // A module name as a folder name on every platform, and a different one for every module: the readable part can
+    // be the same for two names, also only in case, so a hash of the exact name follows it.
+    internal fun storageFolderName(moduleName: String): String {
+        val readable = moduleName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val digest = MessageDigest.getInstance("SHA-256").digest(moduleName.toByteArray(Charsets.UTF_8))
+        return readable + "-" + digest.take(4).joinToString("") { "%02x".format(it) }
     }
 
     // The settings pages store trimmed entries without blank ones; a blank entry from an edited settings file would

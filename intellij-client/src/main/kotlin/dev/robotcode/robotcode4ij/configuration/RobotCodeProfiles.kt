@@ -6,14 +6,23 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessAdapter
 import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessOutput
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.ide.progress.runWithModalProgressBlocking
+import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
+import dev.robotcode.robotcode4ij.EnvironmentResult
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.buildRobotCodeCommandLine
 import dev.robotcode.robotcode4ij.defaultPathArguments
 import dev.robotcode.robotcode4ij.editor.updateRobotCodeStatusBar
+import dev.robotcode.robotcode4ij.firstModule
+import dev.robotcode.robotcode4ij.lsp.RobotCodeModuleWorkspaceFolderStrategy
 import dev.robotcode.robotcode4ij.publishRobotCodeSettingsChanged
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
+import dev.robotcode.robotcode4ij.robotModules
 import dev.robotcode.robotcode4ij.robotSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -95,13 +104,16 @@ internal fun profileListResult(output: ProcessOutput): ProfileListResult {
 }
 
 /**
- * Reads the profile list for [selection] with a progress that can be cancelled, once the project's interpreter is
- * usable. Returns null when the user cancels the progress.
+ * Reads the profile list of [module], or without [module] of the project's first module, for [selection] with a
+ * progress that can be cancelled, once the module's interpreter is usable. Returns null when the user cancels the
+ * progress.
  */
-internal fun Project.readProfileList(selection: List<String>): ProfileListResult? {
+internal fun Project.readProfileList(module: Module?, selection: List<String>): ProfileListResult? {
     return try {
-        robotCodeEnvironment.ensureUsableForRun()
-        val commandLine = profileListCommandLine(selection)
+        val target = module ?: firstModule ?: throw CantRunException(EnvironmentResult.NoInterpreter.message)
+        val environment = robotCodeEnvironment
+        environment.ensureUsableForRun(environment.interpreterOf(target), environment.ownerOf(target))
+        val commandLine = profileListCommandLine(target, selection)
         runWithModalProgressBlocking(this, RobotCodeBundle.message("profiles.progress")) {
             profileListResult(runCancellable(commandLine))
         }
@@ -117,27 +129,29 @@ internal fun Project.readProfileList(selection: List<String>): ProfileListResult
 }
 
 /**
- * Reads the profile list for [selection] without a progress, once the running environment check has finished. Returns
- * null when the project's interpreter is not usable or `robotcode` cannot be started.
+ * Reads the profile list of [module], or without [module] of the project's first module, for [selection] without a
+ * progress, once the running check of its interpreter has finished. Returns null when that interpreter is not usable
+ * or `robotcode` cannot be started.
  */
-internal suspend fun Project.readProfileListInBackground(selection: List<String>): ProfileListResult? {
+internal suspend fun Project.readProfileListInBackground(module: Module?, selection: List<String>): ProfileListResult? {
+    val target = module ?: firstModule ?: return null
     val environment = robotCodeEnvironment
-    environment.awaitRunningCheck()
-    if (!environment.projectState.isUsable) {
+    environment.awaitRunningCheck(environment.interpreterOf(target))
+    if (!environment.stateOf(target).isUsable) {
         return null
     }
     return try {
-        profileListResult(runCancellable(profileListCommandLine(selection)))
+        profileListResult(runCancellable(profileListCommandLine(target, selection)))
     } catch (_: ExecutionException) {
         null
     }
 }
 
-// `profiles list` with the default paths of the "Robot" page
-private fun Project.profileListCommandLine(selection: List<String>): GeneralCommandLine {
+// `profiles list` of [module] with the default paths of the "Robot" page
+private fun Project.profileListCommandLine(module: Module, selection: List<String>): GeneralCommandLine {
     return buildRobotCodeCommandLine(
         (defaultPathArguments(robotSettings.robotPaths) + listOf("profiles", "list")).toTypedArray(),
-        profiles = selection.toTypedArray(), format = "json"
+        profiles = selection.toTypedArray(), format = "json", module = module
     )
 }
 
@@ -162,12 +176,14 @@ private suspend fun runCancellable(commandLine: GeneralCommandLine): ProcessOutp
 }
 
 /**
- * Opens the profile list for [selection]. As soon as the list is read, [cleaned] gets the selection without the
- * profiles that `robot.toml` no longer defines, also when the user then cancels the list. Returns the confirmed
+ * Opens the profile list of [module] for [selection]. As soon as the list is read, [cleaned] gets the selection without
+ * the profiles that `robot.toml` no longer defines, also when the user then cancels the list. Returns the confirmed
  * selection, or null when the user cancels or the list could not be read.
  */
-internal fun Project.chooseProfiles(selection: List<String>, cleaned: (List<String>) -> Unit): List<String>? {
-    val result = readProfileList(selection) ?: return null
+internal fun Project.chooseProfiles(
+    module: Module?, selection: List<String>, cleaned: (List<String>) -> Unit
+): List<String>? {
+    val result = readProfileList(module, selection) ?: return null
     val choice = (result as? ProfileListResult.Read)?.let { profileChoice(selection, it.list) }
     if (choice != null && choice.removed.isNotEmpty()) {
         cleaned(choice.selection)
@@ -179,18 +195,49 @@ internal fun Project.chooseProfiles(selection: List<String>, cleaned: (List<Stri
     return choice.confirm(dialog.checkedNames)
 }
 
-/** Stores [profiles] as the project's selection, which restarts the language server and the discovery. */
-internal fun Project.storeProfileSelection(profiles: List<String>) {
+/**
+ * Stores [profiles] as the selection of [module], which restarts the module's language server and discovery: the
+ * restart manager finds their command lines changed.
+ */
+internal fun Project.storeProfileSelection(module: Module, profiles: List<String>) {
     val settings = RobotCodePersonalConfiguration.getInstance(this)
-    if (profiles != settings.profiles) {
-        settings.profiles = profiles.toMutableList()
+    if (profiles != settings.profilesOf(module)) {
+        settings.setProfiles(module.name, profiles)
         publishRobotCodeSettingsChanged()
         updateRobotCodeStatusBar()
     }
 }
 
-/** Opens the profile list for the project's selection and stores the selection at once, as VS Code's command does. */
-internal fun Project.selectConfigurationProfiles() {
-    val selection = RobotCodePersonalConfiguration.getInstance(this).profiles.toList()
-    chooseProfiles(selection) { storeProfileSelection(it) }?.let { storeProfileSelection(it) }
+/**
+ * The modules with a profile selection that Select Configuration Profiles... offers, the module of [selected], the file
+ * in the selected editor, at the top.
+ */
+internal fun Project.profileModuleChoice(selected: VirtualFile?): List<Module> {
+    val module = selected?.let { RobotCodeModuleWorkspaceFolderStrategy.servingModule(it, this) }
+    return robotModules().sortedBy { if (it == module) 0 else 1 }
+}
+
+/**
+ * Opens the profile list for the selection of [module] and stores the selection at once, as VS Code's command does.
+ * Without [module], it asks for one of the modules with a profile selection when there are several, with the module
+ * of the file in the selected editor at the top, as VS Code asks for the workspace folder.
+ */
+internal fun Project.selectConfigurationProfiles(module: Module? = null) {
+    if (module != null) {
+        val selection = RobotCodePersonalConfiguration.getInstance(this).profilesOf(module)
+        chooseProfiles(module, selection) { storeProfileSelection(module, it) }
+            ?.let { storeProfileSelection(module, it) }
+        return
+    }
+    val modules = profileModuleChoice(FileEditorManager.getInstance(this).selectedFiles.firstOrNull())
+    if (modules.size <= 1) {
+        (modules.singleOrNull() ?: firstModule)?.let { selectConfigurationProfiles(it) }
+        return
+    }
+    JBPopupFactory.getInstance().createPopupChooserBuilder(modules)
+        .setTitle(RobotCodeBundle.message("profiles.module.chooser"))
+        .setRenderer(textListCellRenderer<Module?> { it?.name })
+        .setItemChosenCallback { selectConfigurationProfiles(it) }
+        .createPopup()
+        .showCenteredInCurrentWindow(this)
 }

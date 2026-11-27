@@ -108,7 +108,7 @@ internal class RobotCodeRerunFailedTestsAction(
     override fun getRunProfile(environment: ExecutionEnvironment): MyRunProfile {
         val project = configuration.project
         val copy = rerunConfiguration(
-            configuration, failedTestsOf(getFailedTests(project)), project.testManger.testItems
+            configuration, failedTestsOf(getFailedTests(project)), project.testManger.testItemsOf(configuration.module)
         )
         return object : MyRunProfile(copy) {
             override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState =

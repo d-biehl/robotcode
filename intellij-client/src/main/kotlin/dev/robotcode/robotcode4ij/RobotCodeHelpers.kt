@@ -3,11 +3,14 @@ package dev.robotcode.robotcode4ij
 import com.intellij.execution.CantRunException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.PathManager
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.util.messages.Topic
-import com.jetbrains.python.sdk.PythonSdkUtil
 import dev.robotcode.robotcode4ij.configuration.RobotCodePersonalConfiguration
 import dev.robotcode.robotcode4ij.lsp.langServerManager
 import dev.robotcode.robotcode4ij.testing.testManger
@@ -22,6 +25,7 @@ import org.jetbrains.annotations.VisibleForTesting
 import java.net.URI
 import java.net.URL
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.pathString
 
@@ -55,17 +59,12 @@ internal fun pluginPathOf(classResource: URL?): Path? {
     return jar.parent?.parent
 }
 
-/** The module whose Python interpreter RobotCode uses, as [RobotCodeEnvironment.moduleChoice] chooses it. */
-val Project.robotPythonModule: com.intellij.openapi.module.Module?
-    get() {
-        // settings for new projects have no modules
-        return if (isDefault) null else robotCodeEnvironment.pythonModule
-    }
-
-val Project.robotPythonSdk: com.intellij.openapi.projectRoots.Sdk?
-    get() {
-        return robotPythonModule?.let { PythonSdkUtil.findPythonSdk(it) }
-    }
+/**
+ * The first module of the project, which serves the whole project when LSP4IJ runs one server for it, and which the
+ * callers without a module of their own use; none in the settings for new projects.
+ */
+internal val Project.firstModule: Module?
+    get() = if (isDefault) null else ModuleManager.getInstance(this).modules.firstOrNull()
 
 /**
  * The arguments after the `robotcode` entry point. The extra arguments come first, so that the plugin's own options win
@@ -89,22 +88,33 @@ internal fun robotCodeArguments(
     }
 }
 
+/** The folder of [module], its first content root, or null when it has none. */
+internal fun moduleFolder(module: Module): String? {
+    return runReadActionBlocking { ModuleRootManager.getInstance(module).contentRoots.firstOrNull()?.path }
+}
+
 /**
- * The command line of a `robotcode` command. It throws [CantRunException] with the text of the result when the project's
- * interpreter is not usable.
+ * The command line of a `robotcode` command, with the interpreter of [module] in its folder and, without [profiles],
+ * the profiles selected for [module]; without [module], with those of the project's first module. It throws
+ * [CantRunException] with the text of the result when that interpreter is not usable.
  */
 fun Project.buildRobotCodeCommandLine(
     args: Array<String> = arrayOf(),
-    profiles: Array<String> = RobotCodePersonalConfiguration.getInstance(this).profiles.toTypedArray(),
+    profiles: Array<String>? = null,
     extraArgs: Array<String> = RobotCodePersonalConfiguration.getInstance(this).extraArgsList.toTypedArray(),
     format: String = "",
     noColor: Boolean = true,
-    noPager: Boolean = true
+    noPager: Boolean = true,
+    module: Module? = null
 ): GeneralCommandLine {
-    val (interpreter, state) = robotCodeEnvironment.projectInterpreterAndState
+    val target = module ?: firstModule ?: throw CantRunException(EnvironmentResult.NoInterpreter.message)
+    val environment = robotCodeEnvironment
+    val interpreter = environment.interpreterOf(target)
+    val state = environment.state(interpreter)
     if (!state.isUsable) {
-        throw CantRunException(state.message)
+        throw CantRunException(state.messageFor(environment.ownerOf(target)))
     }
+    val selected = profiles?.toList() ?: RobotCodePersonalConfiguration.getInstance(this).profilesOf(target)
 
     val commandLine = GeneralCommandLine(
         interpreter.homePath,
@@ -113,9 +123,9 @@ fun Project.buildRobotCodeCommandLine(
         "utf8",
         RobotCodeHelpers.robotCodePath.pathString,
         *robotCodeArguments(
-            extraArgs.toList(), format, noColor, noPager, profiles.toList(), args.toList()
+            extraArgs.toList(), format, noColor, noPager, selected, args.toList()
         ).toTypedArray()
-    ).withWorkDirectory(this.basePath).withCharset(Charsets.UTF_8)
+    ).withWorkDirectory(moduleFolder(target) ?: this.basePath).withCharset(Charsets.UTF_8)
 
     return commandLine
 }
@@ -155,12 +165,11 @@ private class RobotCodeRestartManager(private val project: Project, private val 
     @Volatile
     private var discoveryRequested = false
     
-    // what the running server and the last full discovery got
-    @Volatile
-    private var serverSnapshot: ServerSnapshot? = null
+    // what each running server got, by the name of its module ("" for a server of the whole project), and what the
+    // last full discovery of each module got, by the module's name
+    private val serverSnapshots = ConcurrentHashMap<String, ServerSnapshot>()
     
-    @Volatile
-    private var discoverySnapshot: DiscoverySnapshot? = null
+    private val discoverySnapshots = ConcurrentHashMap<String, DiscoverySnapshot>()
     
     @Volatile
     private var settingsJob: Job? = null
@@ -173,9 +182,9 @@ private class RobotCodeRestartManager(private val project: Project, private val 
         val environment = project.robotCodeEnvironment
         if (reset) {
             environment.checkAgainNotUsable()
-            environment.checkAgain().await()
+            environment.checkAgainEveryInterpreter()
         } else {
-            environment.awaitRunningCheck()
+            environment.awaitRunningChecks()
         }
         project.langServerManager.restart()
         if (discovery) {
@@ -216,12 +225,41 @@ private class RobotCodeRestartManager(private val project: Project, private val 
         job.start()
     }
     
-    fun serverStarted(snapshot: ServerSnapshot?) {
-        serverSnapshot = snapshot
+    fun serverStarted(module: Module?, snapshot: ServerSnapshot?) {
+        val key = module?.name.orEmpty()
+        if (snapshot == null) serverSnapshots.remove(key) else serverSnapshots[key] = snapshot
+    }
+
+    // the modules whose running server got something else than it would get now; null stands for a server of the
+    // whole project
+    private fun changedServers(): List<Module?> {
+        val modules = ModuleManager.getInstance(project)
+        return serverSnapshots.mapNotNull { (key, old) ->
+            val module = if (key.isEmpty()) null else modules.findModuleByName(key) ?: return@mapNotNull null
+            if (serverChanged(old, project.serverSnapshot(module))) listOf(module) else null
+        }.flatten()
     }
     
-    fun discoveryRan(snapshot: DiscoverySnapshot) {
-        discoverySnapshot = snapshot
+    fun discoveryRan(module: Module, snapshot: DiscoverySnapshot) {
+        discoverySnapshots[module.name] = snapshot
+    }
+
+    fun forget(module: Module) {
+        serverSnapshots.remove(module.name)
+        discoverySnapshots.remove(module.name)
+    }
+
+    // the modules with a usable interpreter whose last full discovery got something else than it would get now
+    private fun changedDiscoveries(): List<Module> {
+        val modules = ModuleManager.getInstance(project)
+        val environment = project.robotCodeEnvironment
+        return discoverySnapshots.mapNotNull { (name, old) ->
+            val module = modules.findModuleByName(name) ?: return@mapNotNull null
+            module.takeIf {
+                environment.stateOf(it).isUsable &&
+                    decideRestart(null, null, old, project.discoverySnapshot(it)).discovery
+            }
+        }
     }
     
     @Synchronized
@@ -236,21 +274,25 @@ private class RobotCodeRestartManager(private val project: Project, private val 
         }
     }
     
-    // Without a usable interpreter the environment check starts the server and discovery once it is usable, and with
-    // "Disable extension" the switch does.
+    // Only the servers and the discoveries whose inputs changed run again. Without a usable interpreter the environment
+    // check starts a server or a discovery once it is usable, and with "Disable extension" the switch does.
     private suspend fun decide() {
         decisions.incrementAndGet()
-        val environment = project.robotCodeEnvironment
-        environment.awaitRunningCheck()
-        if (project.isRobotCodeDisabled || !environment.projectState.isUsable) {
+        project.robotCodeEnvironment.awaitRunningChecks()
+        if (project.isRobotCodeDisabled) {
             return
         }
-        val work = decideRestart(serverSnapshot, project.serverSnapshot(), discoverySnapshot, project.discoverySnapshot())
-        // the restart path joins this restart with one that a configuration file requested
-        if (work.server) {
-            restartDebounced(discovery = work.discovery)
-        } else if (work.discovery) {
-            project.testManger.refreshDebounced()
+        val changed = changedServers()
+        val discoveries = changedDiscoveries()
+        if (null in changed) {
+            // the server of the whole project; the restart path joins this restart with one that a configuration file
+            // requested
+            restartDebounced(discovery = discoveries.isNotEmpty())
+            return
+        }
+        changed.filterNotNull().forEach { project.langServerManager.restartModule(it) }
+        if (discoveries.isNotEmpty()) {
+            project.testManger.refreshDebounced(discoveries)
         }
     }
 }
@@ -277,12 +319,17 @@ fun Project.restartLanguageServer() {
     this.service<RobotCodeRestartManager>().restartDebounced(discovery = false)
 }
 
-internal fun Project.recordServerSnapshot() {
-    this.service<RobotCodeRestartManager>().serverStarted(serverSnapshot())
+internal fun Project.recordServerSnapshot(module: Module? = null) {
+    this.service<RobotCodeRestartManager>().serverStarted(module, serverSnapshot(module))
 }
 
-internal fun Project.recordDiscoverySnapshot(commandLine: GeneralCommandLine) {
-    this.service<RobotCodeRestartManager>().discoveryRan(DiscoverySnapshot(commandLine))
+/** Forgets what the server and the discovery of [module] got, as their next start gets something new anyway. */
+internal fun Project.forgetSnapshots(module: Module) {
+    this.service<RobotCodeRestartManager>().forget(module)
+}
+
+internal fun Project.recordDiscoverySnapshot(module: Module, commandLine: GeneralCommandLine) {
+    this.service<RobotCodeRestartManager>().discoveryRan(module, DiscoverySnapshot(commandLine))
 }
 
 /** The number of decisions that settings changes led to. */

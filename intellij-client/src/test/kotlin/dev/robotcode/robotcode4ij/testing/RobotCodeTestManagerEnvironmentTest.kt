@@ -20,7 +20,7 @@ class RobotCodeTestManagerEnvironmentTest : BasePlatformTestCase() {
         val environment = project.robotCodeEnvironment
         environment.resetForTests()
         val tooOld = EnvironmentState.Checked(EnvironmentResult.PythonTooOld("3.9"))
-        environment.checks.setState(environment.projectInterpreter, tooOld)
+        environment.checks.setState(environment.interpreterOf(module), tooOld)
     }
 
     override fun tearDown() {
@@ -52,7 +52,7 @@ class RobotCodeTestManagerEnvironmentTest : BasePlatformTestCase() {
     }
 
     fun testProblemResultOrFailedCheckOfTheProjectInterpreterClearsTheTests() {
-        val projectInterpreter = project.robotCodeEnvironment.projectInterpreter
+        val projectInterpreter = project.robotCodeEnvironment.interpreterOf(module)
         for (state in listOf(notInstalled, EnvironmentState.Failed("it did not answer within 30 seconds."))) {
             suiteWithOneTest()
 
@@ -63,7 +63,7 @@ class RobotCodeTestManagerEnvironmentTest : BasePlatformTestCase() {
     }
 
     fun testOtherStatesAndOtherInterpretersKeepTheTests() {
-        val projectInterpreter = project.robotCodeEnvironment.projectInterpreter
+        val projectInterpreter = project.robotCodeEnvironment.interpreterOf(module)
         val other = PythonInterpreter(InterpreterKind.LOCAL, "Other Python", "/usr/bin/python3")
         val suite = suiteWithOneTest()
 
@@ -80,7 +80,7 @@ class RobotCodeTestManagerEnvironmentTest : BasePlatformTestCase() {
         val contributor = RobotCodeRunLineMarkerContributor()
         assertNotNull(contributor.getInfo(element))
 
-        publish(project.robotCodeEnvironment.projectInterpreter, notInstalled)
+        publish(project.robotCodeEnvironment.interpreterOf(module), notInstalled)
 
         assertNull(contributor.getInfo(element))
     }

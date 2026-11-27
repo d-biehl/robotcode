@@ -7,6 +7,8 @@ import com.intellij.openapi.wm.ToolWindowManager
 import com.redhat.devtools.lsp4ij.LanguageServersRegistry
 import com.redhat.devtools.lsp4ij.console.LSPConsoleToolWindowPanel
 import dev.robotcode.robotcode4ij.lsp.RobotCodeLanguageServerManager
+import dev.robotcode.robotcode4ij.lsp.RobotCodeModuleWorkspaceFolderStrategy
+import dev.robotcode.robotcode4ij.lsp.langServerManager
 
 /**
  * Opens LSP4IJ's Language Servers tool window at the Logs tab of the running RobotCode language server, which shows the
@@ -27,9 +29,12 @@ class RobotCodeShowLanguageServerLogAction : AnAction() {
         val project = e.project ?: return
         val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(LANGUAGE_SERVERS_TOOL_WINDOW) ?: return
         toolWindow.activate {
-            // selects the server's running process and its Logs tab; without a running server, nothing is selected
+            // selects the running process of the server that the status bar shows and its Logs tab; without a running
+            // server, nothing is selected
+            val root = project.langServerManager.shownModule()
+                ?.let { RobotCodeModuleWorkspaceFolderStrategy.instanceRootOf(it) }
             LanguageServersRegistry.getInstance().getServerDefinition(RobotCodeLanguageServerManager.LANGUAGE_SERVER_ID)
-                ?.let { LSPConsoleToolWindowPanel.selectLogTab(it, project) }
+                ?.let { LSPConsoleToolWindowPanel.selectLogTab(it, root, project) }
         }
     }
 }

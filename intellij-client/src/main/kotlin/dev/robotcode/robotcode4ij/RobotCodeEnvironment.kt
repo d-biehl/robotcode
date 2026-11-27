@@ -4,9 +4,8 @@ import com.intellij.execution.CantRunException
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
-import com.intellij.notification.Notification
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.smartReadAction
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.thisLogger
@@ -16,10 +15,9 @@ import com.intellij.openapi.progress.runBlockingCancellable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.modules
 import com.intellij.openapi.projectRoots.Sdk
+import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.platform.backend.workspace.workspaceModel
 import com.intellij.platform.ide.progress.runWithModalProgressBlocking
-import com.intellij.platform.workspace.jps.entities.ContentRootEntity
-import com.intellij.platform.workspace.jps.entities.ModuleEntity
 import com.intellij.platform.workspace.jps.entities.SdkEntity
 import com.intellij.platform.workspace.storage.EntityChange
 import com.intellij.util.messages.Topic
@@ -35,34 +33,43 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.annotations.PropertyKey
 import org.jetbrains.annotations.TestOnly
-import org.jetbrains.annotations.VisibleForTesting
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.Path
 import kotlin.io.path.exists
 
 /** Whose interpreter a check is about, which its texts name. */
-enum class InterpreterOwner { PROJECT, RUN_CONFIGURATION }
+sealed class InterpreterOwner {
+    /** The interpreter of the only module of the project. */
+    data object Project : InterpreterOwner()
 
-/** The text of [projectKey] for the interpreter of the project, else the text of [runKey]. */
+    /** The interpreter of the module [name] in a project with several modules. */
+    data class Module(val name: String) : InterpreterOwner()
+
+    data object RunConfiguration : InterpreterOwner()
+}
+
+/** The text of [projectKey], [moduleKey] with the module's name as last parameter, or [runKey] for [owner]. */
 private fun ownerMessage(
     owner: InterpreterOwner,
     @PropertyKey(resourceBundle = "messages.RobotCode") projectKey: String,
+    @PropertyKey(resourceBundle = "messages.RobotCode") moduleKey: String,
     @PropertyKey(resourceBundle = "messages.RobotCode") runKey: String,
     vararg params: Any
-): String = RobotCodeBundle.message(if (owner == InterpreterOwner.PROJECT) projectKey else runKey, *params)
+): String = when (owner) {
+    InterpreterOwner.Project -> RobotCodeBundle.message(projectKey, *params)
+    is InterpreterOwner.Module -> RobotCodeBundle.message(moduleKey, *params, owner.name)
+    InterpreterOwner.RunConfiguration -> RobotCodeBundle.message(runKey, *params)
+}
 
-/**
- * What the check found out about an interpreter, or, for the project, that the module whose interpreter RobotCode uses
- * is not chosen yet.
- */
+/** What the check found out about an interpreter. */
 sealed class EnvironmentResult {
     /** The text for the user about the interpreter of the project, or null when it is usable. */
-    val message: String? get() = messageFor(InterpreterOwner.PROJECT)
+    val message: String? get() = messageFor(InterpreterOwner.Project)
 
     /** The text for the user about the interpreter of [owner], or null when it is usable. */
     abstract fun messageFor(owner: InterpreterOwner): String?
@@ -73,38 +80,36 @@ sealed class EnvironmentResult {
 
     data object NoInterpreter : EnvironmentResult() {
         override fun messageFor(owner: InterpreterOwner) =
-            ownerMessage(owner, "python.noInterpreter", "run.python.noInterpreter")
+            ownerMessage(owner, "python.noInterpreter", "module.python.noInterpreter", "run.python.noInterpreter")
     }
 
     data class PathNotFound(val path: String) : EnvironmentResult() {
-        override fun messageFor(owner: InterpreterOwner) =
-            ownerMessage(owner, "python.interpreterNotFound", "run.python.interpreterNotFound", path)
+        override fun messageFor(owner: InterpreterOwner) = ownerMessage(
+            owner, "python.interpreterNotFound", "module.python.interpreterNotFound", "run.python.interpreterNotFound",
+            path
+        )
     }
 
     data class PythonTooOld(val version: String) : EnvironmentResult() {
         override fun messageFor(owner: InterpreterOwner) =
-            ownerMessage(owner, "python.tooOld", "run.python.tooOld", version)
+            ownerMessage(owner, "python.tooOld", "module.python.tooOld", "run.python.tooOld", version)
     }
 
     data object RobotNotInstalled : EnvironmentResult() {
-        override fun messageFor(owner: InterpreterOwner) =
-            ownerMessage(owner, "python.noRobotFramework", "run.python.noRobotFramework")
+        override fun messageFor(owner: InterpreterOwner) = ownerMessage(
+            owner, "python.noRobotFramework", "module.python.noRobotFramework", "run.python.noRobotFramework"
+        )
     }
 
     data class RobotTooOld(val version: String) : EnvironmentResult() {
         override fun messageFor(owner: InterpreterOwner) =
-            ownerMessage(owner, "python.robotTooOld", "run.python.robotTooOld", version)
+            ownerMessage(owner, "python.robotTooOld", "module.python.robotTooOld", "run.python.robotTooOld", version)
     }
 
     // a run refuses a remote interpreter before it is checked, with a text of its own
     data object Remote : EnvironmentResult() {
-        override fun messageFor(owner: InterpreterOwner) = RobotCodeBundle.message("python.remote")
-    }
-
-    /** Several modules are Robot Framework projects, and the user has not chosen one of [candidates] yet. */
-    data class ModuleNotChosen(val candidates: List<String>) : EnvironmentResult() {
         override fun messageFor(owner: InterpreterOwner) =
-            RobotCodeBundle.message("python.moduleNotChosen", candidates.joinToString(", "))
+            ownerMessage(owner, "python.remote", "module.python.remote", "python.remote")
     }
 }
 
@@ -124,16 +129,18 @@ sealed class EnvironmentState {
 
     /** The text for the user about the interpreter of the project. */
     val message: String
-        get() = messageFor(InterpreterOwner.PROJECT)
+        get() = messageFor(InterpreterOwner.Project)
 
     /**
      * The text for the user about the interpreter of [owner]. A run waits for the check of its interpreter, so only the
-     * project's interpreter is still being checked when its text is shown.
+     * interpreter of a module is still being checked when its text is shown.
      */
     fun messageFor(owner: InterpreterOwner): String = when (this) {
         is Checked -> result.messageFor(owner) ?: ""
-        is Failed -> ownerMessage(owner, "python.checkFailed", "run.python.checkFailed", reason)
-        else -> RobotCodeBundle.message("python.checking")
+        is Failed -> ownerMessage(
+            owner, "python.checkFailed", "module.python.checkFailed", "run.python.checkFailed", reason
+        )
+        else -> ownerMessage(owner, "python.checking", "module.python.checking", "python.checking")
     }
 }
 
@@ -320,137 +327,47 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
     var isRobotProject = false
         private set
 
-    @Volatile
-    private var lastInterpreter: PythonInterpreter? = null
+    private val lock = Any()
+
+    // what a module looked like when the workspace model changed last
+    private data class ModuleSnapshot(val interpreter: PythonInterpreter, val contentRoots: List<String>)
+
+    // the modules when the workspace model changed last, by name, null before the startup activity
+    private var lastModules: Map<String, ModuleSnapshot>? = null
 
     private val watching = AtomicBoolean(false)
-
-    // the Robot Framework projects among the modules with an interpreter, as the last detection found them
-    private data class ModuleDetection(val modules: List<String>, val robotModules: List<String>)
-
-    @Volatile
-    private var detection: ModuleDetection? = null
-
-    private val choiceLock = Any()
-
-    // the running detection, the modules it runs for, and whether it is to run once more
-    private var detectionJob: Job? = null
-    private var detectionModules: List<String>? = null
-    private var detectionAgain = false
-    private val detectionsStarted = AtomicInteger()
-
-    /** The number of detections that were started. */
-    internal val moduleDetections: Int
-        @VisibleForTesting get() = detectionsStarted.get()
-
-    // the choice that was logged and followed last, and the request to choose while it is shown
-    private var lastChoice: ModuleChoice? = null
-    private var choiceNotification: Notification? = null
 
     // without [interpreterKnown], as before the startup activity watches the workspace model
     @TestOnly
     internal fun resetForTests(interpreterKnown: Boolean = true) {
         checks.clear()
         isRobotProject = false
-        synchronized(choiceLock) {
-            detectionJob?.cancel()
-            detectionJob = null
-            detectionModules = null
-            detectionAgain = false
-            detection = null
-            lastChoice = null
-        }
-        expireModuleChoiceNotification()
-        lastInterpreter = if (interpreterKnown) projectInterpreter else null
-    }
-
-    // the choice of the module with the module and its interpreter, all from one resolution
-    private class ProjectChoice(
-        val resolution: ModuleResolution,
-        val module: Module?,
-        val interpreter: PythonInterpreter
-    )
-
-    private fun projectChoice(): ProjectChoice {
-        val resolution = moduleResolution
-        val module = (resolution.choice as? ModuleChoice.Resolved)?.moduleName?.let {
-            ModuleManager.getInstance(project).findModuleByName(it)
-        }
-        return ProjectChoice(resolution, module, pythonInterpreterOf(module?.let { PythonSdkUtil.findPythonSdk(it) }))
-    }
-
-    // While the module is not chosen, the state is Checking during the detection and asks for the choice while
-    // several modules are Robot Framework projects.
-    private fun stateOf(current: ProjectChoice): EnvironmentState {
-        return when (val choice = current.resolution.choice) {
-            ModuleChoice.Detecting -> EnvironmentState.Checking
-            is ModuleChoice.Waiting -> EnvironmentState.Checked(EnvironmentResult.ModuleNotChosen(choice.candidates))
-            is ModuleChoice.Resolved -> checks.state(current.interpreter)
+        synchronized(lock) {
+            lastModules = if (interpreterKnown) moduleSnapshots() else null
         }
     }
 
-    val projectInterpreter: PythonInterpreter
-        get() = projectChoice().interpreter
+    /** The interpreter of [module], its own or the inherited one, which the language server of the module uses. */
+    fun interpreterOf(module: Module): PythonInterpreter = pythonInterpreterOf(PythonSdkUtil.findPythonSdk(module))
 
-    /** The project, when [interpreter] is the interpreter of the chosen module, else the run configuration. */
-    fun ownerOf(interpreter: PythonInterpreter): InterpreterOwner {
-        val current = projectChoice()
-        return if (current.resolution.choice is ModuleChoice.Resolved && current.interpreter == interpreter) {
-            InterpreterOwner.PROJECT
-        } else {
-            InterpreterOwner.RUN_CONFIGURATION
-        }
-    }
-
-    /** The state of the project's interpreter, see [projectInterpreterAndState]. */
-    val projectState: EnvironmentState
-        get() = stateOf(projectChoice())
-
-    /**
-     * The project's interpreter and its state, from the same choice of the module. While the module is not chosen,
-     * the state is [EnvironmentState.Checking] during the detection and asks for the choice while several modules are
-     * Robot Framework projects.
-     */
-    val projectInterpreterAndState: Pair<PythonInterpreter, EnvironmentState>
-        get() = projectChoice().let { it.interpreter to stateOf(it) }
-
-    // the modules that have a Python interpreter, their own or the project's, in the order of the project
-    private fun pythonModules(): List<Module> = project.modules.filter { PythonSdkUtil.findPythonSdk(it) != null }
-
-    /** The names of the modules that have a Python interpreter, among which the user can choose. */
-    val pythonModuleNames: List<String>
-        get() = pythonModules().map { it.name }
-
-    /**
-     * The choice of the module, from the modules and the stored choice as they are now. A detection that the choice
-     * needs is started, and the choice is [ModuleChoice.Detecting] until its result is there.
-     */
-    internal val moduleResolution: ModuleResolution
-        get() {
-            val modules = pythonModules().map { it.name }
-            val chosen = RobotCodePersonalConfiguration.getInstance(project).pythonModule
-            val resolution = resolveModuleChoice(
-                modules, chosen, detection?.takeIf { it.modules == modules }?.robotModules
-            )
-            if (resolution.choice == ModuleChoice.Detecting) {
-                detectModules(modules, again = false)
-            }
-            return resolution
-        }
-
-    val moduleChoice: ModuleChoice
-        get() = moduleResolution.choice
-
-    /** The module whose interpreter RobotCode uses, or null while the choice is missing or no module has one. */
-    val pythonModule: Module?
-        get() = projectChoice().module
+    /** The state of the interpreter of [module]; modules with the same interpreter share its check. */
+    fun stateOf(module: Module): EnvironmentState = checks.state(interpreterOf(module))
 
     fun state(interpreter: PythonInterpreter): EnvironmentState = checks.state(interpreter)
 
-    fun requestCheck(interpreter: PythonInterpreter = projectInterpreter) = checks.request(interpreter)
+    /** Whose interpreter the texts about the interpreter of [module] name: the module's in a project with several. */
+    fun ownerOf(module: Module): InterpreterOwner {
+        return if (ModuleManager.getInstance(project).modules.size > 1) {
+            InterpreterOwner.Module(module.name)
+        } else {
+            InterpreterOwner.Project
+        }
+    }
 
-    /** Checks the interpreter again, for example on Restart. */
-    fun checkAgain(interpreter: PythonInterpreter = projectInterpreter): Deferred<EnvironmentState> {
+    fun requestCheck(interpreter: PythonInterpreter) = checks.request(interpreter)
+
+    /** Checks the interpreter again, for example on Retry. */
+    fun checkAgain(interpreter: PythonInterpreter): Deferred<EnvironmentState> {
         return checks.reset(interpreter)
     }
 
@@ -462,38 +379,48 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
         checks.notUsable().forEach { checks.reset(it) }
     }
 
+    /** Checks the interpreters of every module again, for example on Restart, and waits for them. */
+    suspend fun checkAgainEveryInterpreter() {
+        project.modules.map { interpreterOf(it) }.distinct().map { checks.reset(it) }.awaitAll()
+    }
+
     /** Waits for the result of a running check of the interpreter, and returns at once when none runs. */
-    suspend fun awaitRunningCheck(interpreter: PythonInterpreter = projectInterpreter) {
+    suspend fun awaitRunningCheck(interpreter: PythonInterpreter) {
         checks.running(interpreter)?.await()
     }
 
+    /** Waits for the running checks of the interpreters of every module. */
+    suspend fun awaitRunningChecks() {
+        project.modules.map { interpreterOf(it) }.distinct().forEach { awaitRunningCheck(it) }
+    }
+
     /**
-     * Throws [CantRunException] with the text of the result unless [interpreter] is usable, or without one the
-     * project's interpreter. Without a result, or after a failed check, it checks first, with a progress dialog that
-     * can be cancelled on the EDT. While the project's module is not chosen, there is nothing to check, and it says so.
-     * The texts name the run configuration when [interpreter] is not the project's, see [ownerOf].
+     * Throws [CantRunException] with the text of the result unless [interpreter] is usable. Without a result, or after
+     * a failed check, it checks first, with a progress dialog that can be cancelled on the EDT. The texts name
+     * [owner], by default the run configuration.
      */
-    fun ensureUsableForRun(interpreter: PythonInterpreter? = null) {
-        val checked = interpreter ?: projectChoice().let { current ->
-            if (current.resolution.choice !is ModuleChoice.Resolved) {
-                throw CantRunException(stateOf(current).message)
-            }
-            current.interpreter
-        }
-        val owner = if (interpreter == null) InterpreterOwner.PROJECT else ownerOf(interpreter)
-        var state = checks.state(checked)
+    fun ensureUsableForRun(
+        interpreter: PythonInterpreter, owner: InterpreterOwner = InterpreterOwner.RunConfiguration
+    ) {
+        var state = checks.state(interpreter)
         if (state !is EnvironmentState.Checked) {
             state = try {
                 if (ApplicationManager.getApplication().isDispatchThread) {
-                    val title = ownerMessage(owner, "python.check.progress", "run.python.check.progress")
+                    val title = ownerMessage(
+                        owner, "python.check.progress", "module.python.check.progress", "run.python.check.progress"
+                    )
                     runWithModalProgressBlocking(project, title) {
-                        resultForRun(checked)
+                        resultForRun(interpreter)
                     }
                 } else {
-                    runBlockingCancellable { resultForRun(checked) }
+                    runBlockingCancellable { resultForRun(interpreter) }
                 }
             } catch (_: CancellationException) {
-                throw CantRunException(ownerMessage(owner, "python.check.cancelled", "run.python.check.cancelled"))
+                throw CantRunException(
+                    ownerMessage(
+                        owner, "python.check.cancelled", "module.python.check.cancelled", "run.python.check.cancelled"
+                    )
+                )
             }
         }
         if (!state.isUsable) {
@@ -513,8 +440,8 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
     }
 
     /**
-     * Marks the project as a Robot Framework project. Without a result the interpreter is checked; with a usable
-     * result the first discovery runs, and LSP4IJ starts the server for the file that is opened.
+     * Marks the project as a Robot Framework project. The discoveries and the servers of the modules start with the
+     * results of their interpreters, which are checked without one.
      */
     fun markRobotProject() {
         if (isRobotProject) {
@@ -524,254 +451,95 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
         project.updateRobotCodeStatusBar()
         // like VS Code, which activates RobotCode only in workspaces with Robot Framework files
         project.announceNewVersion()
-        val (interpreter, state) = projectInterpreterAndState
-        when {
-            state == EnvironmentState.Unknown -> requestCheck(interpreter)
-            state.isUsable -> project.testManger.refreshDebounced()
-        }
+        startAgain()
     }
 
     /**
-     * Starts RobotCode as when the project is opened, for example when "Disable extension" is unchecked: without a
-     * result the interpreter is checked, and a usable result starts the server and a full discovery.
+     * Starts RobotCode as when the project is opened, for example when "Disable extension" is unchecked: the discoveries
+     * and the servers of the modules start once their interpreters are usable.
      */
     fun startAgain() {
         if (!isRobotProject) {
             return
         }
-        val (interpreter, state) = projectInterpreterAndState
-        when {
-            state == EnvironmentState.Unknown -> requestCheck(interpreter)
-            state.isUsable -> {
-                project.langServerManager.start()
-                project.testManger.refreshDebounced()
-            }
-        }
+        project.testManger.refreshDebounced()
+        project.langServerManager.start()
     }
 
     /**
-     * Follows the changes of the workspace model: the module is chosen again, a new project interpreter is checked and
-     * restarts the server in a Robot Framework project, and an SDK change of an interpreter that is not usable checks
-     * it again.
+     * Follows the changes of the workspace model: a module with another interpreter restarts its server and its
+     * discovery, an added module starts them, a removed module stops its server, and an SDK change of an interpreter that
+     * is not usable checks it again.
      */
     fun watchWorkspaceModel() {
         if (!watching.compareAndSet(false, true)) {
             return
         }
-        noteModuleChoice()
-        lastInterpreter = projectInterpreter
+        synchronized(lock) {
+            lastModules = moduleSnapshots()
+        }
         scope.launch {
             project.workspaceModel.eventLog.collect { event ->
-                val modulesChanged = event.getChanges(ModuleEntity::class.java).isNotEmpty() ||
-                    event.getChanges(ContentRootEntity::class.java).isNotEmpty()
-                workspaceChanged(event.getChanges(SdkEntity::class.java), modulesChanged)
+                workspaceChanged(event.getChanges(SdkEntity::class.java))
             }
         }
     }
 
-    internal fun workspaceChanged(sdkChanges: List<EntityChange<SdkEntity>>, modulesChanged: Boolean) {
-        // the detection reads the files of the modules' content roots
-        if (modulesChanged) {
-            redetectModules()
-        }
-        val choiceChanged = noteModuleChoice()
-        val interpreterChanged = followProjectInterpreter()
-        if (choiceChanged && !interpreterChanged) {
-            publishProjectState()
-        }
+    internal fun workspaceChanged(sdkChanges: List<EntityChange<SdkEntity>>) {
+        followModules()
 
-        // an interpreter that is not usable, the project's or a run configuration's, is checked again when its SDK
-        // changes; a new project interpreter is checked already
+        // an interpreter that is not usable, a module's or a run configuration's, is checked again when its SDK changes
         val changedSdks = sdkChanges.mapNotNullTo(HashSet()) { (it.oldEntity ?: it.newEntity)?.name }
         checks.notUsable().filter { it.sdkName in changedSdks }.forEach { checks.reset(it) }
     }
 
-    /**
-     * Follows a change of the settings, which can hold another choice of the module, as [workspaceChanged] follows the
-     * workspace model.
-     */
-    fun settingsChanged() {
-        scope.launch {
-            if (noteModuleChoice() && !followProjectInterpreter()) {
-                publishProjectState()
+    // the interpreter and the content roots of each module, by the module's name
+    private fun moduleSnapshots(): Map<String, ModuleSnapshot> {
+        return runReadActionBlocking {
+            project.modules.associate {
+                it.name to ModuleSnapshot(interpreterOf(it), ModuleRootManager.getInstance(it).contentRootUrls.toList())
             }
         }
     }
 
-    /** Removes the request to choose a module. */
-    fun expireModuleChoiceNotification() {
-        synchronized(choiceLock) { choiceNotification.also { choiceNotification = null } }?.expire()
-    }
-
-    /**
-     * Follows a change of "Disable extension": switched off, the request to choose disappears; switched on while the
-     * choice waits, it is shown again.
-     */
-    fun switchChanged() {
-        val choice = moduleChoice
-        val oldNotification: Notification?
-        val newNotification: Notification?
-        synchronized(choiceLock) {
-            val shown = choiceNotification?.takeUnless { it.isExpired }
-            if (choice is ModuleChoice.Waiting && !project.isRobotCodeDisabled) {
-                if (shown != null) {
-                    return
-                }
-                oldNotification = null
-                newNotification = moduleChoiceNotification(project, choice.candidates)
-            } else {
-                oldNotification = shown
-                newNotification = null
+    // A module that got another interpreter restarts its server and its discovery alone, after its interpreter is
+    // checked again, also when it has an older result; the snapshots of the module's old start are dropped, so that
+    // the restart manager does not restart it once more. A module that was added, or whose content roots changed, as
+    // after it was added in two steps, starts them when it contains Robot Framework files now. A renamed module counts
+    // as removed and added.
+    private fun followModules() {
+        val current = moduleSnapshots()
+        val last = synchronized(lock) {
+            lastModules.also { lastModules = current }
+        } ?: return
+        (last.keys - current.keys).forEach { name ->
+            // a renamed module, the new one with the same content roots, keeps its profile selection
+            val roots = last[name]?.contentRoots.orEmpty()
+            val renamed = current.entries.firstOrNull { (other, now) ->
+                other !in last && roots.isNotEmpty() && now.contentRoots == roots
             }
-            choiceNotification = newNotification
+            renamed?.let { RobotCodePersonalConfiguration.getInstance(project).renameModule(name, it.key) }
+            project.langServerManager.moduleRemoved(name)
+            project.testManger.moduleRemoved(name)
         }
-        oldNotification?.expire()
-        newNotification?.notify(project)
-    }
-
-    // A new project interpreter is checked and restarts the server in a Robot Framework project. The restart waits for
-    // the check; it also starts a server whose start failed with the last interpreter. It is requested first, so that
-    // the result of the check does not start the server a second time. During a detection the last interpreter stays,
-    // and the first interpreter, before the startup activity watches the workspace model, is no change.
-    private fun followProjectInterpreter(): Boolean {
-        val current = projectChoice()
-        if (current.resolution.choice == ModuleChoice.Detecting) {
-            return false
+        if (!(isRobotProject || project.langServerManager.isRunning)) {
+            return
         }
-        val interpreter = current.interpreter
-        synchronized(choiceLock) {
-            val last = lastInterpreter
-            lastInterpreter = interpreter
-            if (last == null || interpreter == last) {
-                return false
-            }
+        val manager = ModuleManager.getInstance(project)
+        val changed = current.filter { (name, now) -> name in last && last[name]?.interpreter != now.interpreter }.keys
+            .mapNotNull { manager.findModuleByName(it) }
+        changed.forEach { module ->
+            project.forgetSnapshots(module)
+            checks.reset(interpreterOf(module))
+            project.langServerManager.restartModule(module)
         }
-        if (isRobotProject || project.langServerManager.isRunning) {
-            project.restartAll()
+        val added = current.filter { (name, now) -> last[name]?.contentRoots != now.contentRoots }.keys
+            .mapNotNull { manager.findModuleByName(it) }
+        if (added.isNotEmpty()) {
+            project.langServerManager.modulesAdded(added)
         }
-        if (isRobotProject) {
-            checks.reset(interpreter)
-        }
-        return true
-    }
-
-    // tells the listeners about a changed choice that left the interpreter as it was, such as the request to choose
-    private fun publishProjectState() {
-        if (!project.isDisposed) {
-            val (interpreter, state) = projectInterpreterAndState
-            project.messageBus.syncPublisher(TOPIC).stateChanged(interpreter, state)
-        }
-    }
-
-    /** Logs a changed choice and shows or removes the request to choose; returns whether the choice changed. */
-    private fun noteModuleChoice(): Boolean {
-        val current = projectChoice()
-        val resolution = current.resolution
-        val choice = resolution.choice
-        val oldNotification: Notification?
-        val newNotification: Notification?
-        synchronized(choiceLock) {
-            if (choice == lastChoice) {
-                return false
-            }
-            lastChoice = choice
-            oldNotification = choiceNotification
-            newNotification = (choice as? ModuleChoice.Waiting)?.takeUnless { project.isRobotCodeDisabled }?.let {
-                moduleChoiceNotification(project, it.candidates)
-            }
-            choiceNotification = newNotification
-        }
-        thisLogger().info(
-            when (choice) {
-                is ModuleChoice.Resolved -> "RobotCode uses the module ${choice.moduleName ?: "(none)"} with the " +
-                    "Python interpreter ${current.interpreter.homePath ?: "(none)"}: ${resolution.reason}"
-
-                is ModuleChoice.Waiting -> "RobotCode waits for the choice of one of the modules " +
-                    "${choice.candidates.joinToString()}: ${resolution.reason}"
-
-                ModuleChoice.Detecting -> "RobotCode waits for the module: ${resolution.reason}"
-            }
-        )
-        oldNotification?.expire()
-        newNotification?.notify(project)
-        return true
-    }
-
-    // a choice that depends on the detection is detected again; the last result stays in use meanwhile
-    private fun redetectModules() {
-        val modules = pythonModules().map { it.name }
-        if (modules.size > 1 && RobotCodePersonalConfiguration.getInstance(project).pythonModule !in modules) {
-            detectModules(modules, again = true)
-        }
-    }
-
-    // Starts the detection for [modules] unless one runs for them; with [again], a running one is repeated once it is
-    // done, so that frequent changes do not keep it from finishing. A detection for other modules is replaced.
-    private fun detectModules(modules: List<String>, again: Boolean) {
-        synchronized(choiceLock) {
-            if (detectionModules == modules && detectionJob?.isActive == true) {
-                if (again) {
-                    detectionAgain = true
-                }
-                return
-            }
-            detectionJob?.cancel()
-            detectionModules = modules
-            detectionAgain = false
-            detectionsStarted.incrementAndGet()
-            detectionJob = scope.launch {
-                val job = coroutineContext[Job]
-                do {
-                    detectionFinished(ModuleDetection(modules, detectRobotFrameworkModules(modules)))
-                    val repeat = synchronized(choiceLock) {
-                        if (detectionJob !== job) {
-                            false
-                        } else if (detectionAgain) {
-                            detectionAgain = false
-                            true
-                        } else {
-                            // a later request starts a new detection
-                            detectionModules = null
-                            false
-                        }
-                    }
-                } while (repeat)
-            }
-        }
-    }
-
-    private suspend fun detectRobotFrameworkModules(modules: List<String>): List<String> {
-        return try {
-            smartReadAction(project) {
-                val manager = ModuleManager.getInstance(project)
-                modules.filter { manager.findModuleByName(it)?.let(::isRobotFrameworkModule) == true }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // without a result the first module stays the rule, as before the detection existed
-            thisLogger().warn("The detection of the Robot Framework projects among the modules failed", e)
-            emptyList()
-        }
-    }
-
-    private fun detectionFinished(result: ModuleDetection) {
-        thisLogger().info(
-            "The Robot Framework projects among the modules ${result.modules.joinToString()}: " +
-                result.robotModules.joinToString().ifEmpty { "none" }
-        )
-        detection = result
-        // logged with the reason of the detection, before the module is stored
-        val choiceChanged = noteModuleChoice()
-        // the only Robot Framework project is stored, so that the next opening does not wait for the index
-        result.robotModules.singleOrNull()?.let { single ->
-            val settings = RobotCodePersonalConfiguration.getInstance(project)
-            if (settings.pythonModule !in result.modules) {
-                settings.pythonModule = single
-            }
-        }
-        if (choiceChanged && !followProjectInterpreter()) {
-            publishProjectState()
+        if (changed.isNotEmpty() || added.isNotEmpty()) {
+            project.testManger.refreshDebounced(changed + added)
         }
     }
 

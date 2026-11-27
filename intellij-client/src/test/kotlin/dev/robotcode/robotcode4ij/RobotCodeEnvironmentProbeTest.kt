@@ -67,7 +67,8 @@ class RobotCodeEnvironmentProbeTest {
 
     @Test
     fun everyResultTextNamesTheRequirement() {
-        for (owner in InterpreterOwner.entries) {
+        val owners = listOf(InterpreterOwner.Project, InterpreterOwner.Module("b"), InterpreterOwner.RunConfiguration)
+        for (owner in owners) {
             for (result in ownedResults + EnvironmentResult.Remote) {
                 assertTrue("$result $owner", EnvironmentState.Checked(result).messageFor(owner).contains(REQUIREMENT))
             }
@@ -85,9 +86,11 @@ class RobotCodeEnvironmentProbeTest {
     fun resultTextsNameWhoseInterpreterItIs() {
         val failed = EnvironmentState.Failed("it could not be started.")
         for (state in ownedResults.map { EnvironmentState.Checked(it) } + failed) {
-            val project = state.messageFor(InterpreterOwner.PROJECT)
-            val run = state.messageFor(InterpreterOwner.RUN_CONFIGURATION)
+            val project = state.messageFor(InterpreterOwner.Project)
+            val module = state.messageFor(InterpreterOwner.Module("b"))
+            val run = state.messageFor(InterpreterOwner.RunConfiguration)
             assertTrue(project, project.contains("for the project") || project.contains("of the project"))
+            assertTrue(module, module.contains("for the module b") || module.contains("of the module b"))
             assertTrue(run, run.contains("for the run configuration") || run.contains("of the run configuration"))
             assertEquals(project, state.message)
         }

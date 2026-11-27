@@ -4,6 +4,7 @@ import com.intellij.execution.CantRunException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.redhat.devtools.lsp4ij.server.CannotStartProcessException
@@ -22,22 +23,27 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The command line of the language server that connects to [port].
+ * The command line of the language server of [module], or without [module] of the project's one, that connects to
+ * [port].
  */
-internal fun Project.languageServerCommandLine(port: String): GeneralCommandLine {
+internal fun Project.languageServerCommandLine(port: String, module: Module? = null): GeneralCommandLine {
     return buildRobotCodeCommandLine(
         arrayOf("language-server", "--socket", port),
-        extraArgs = RobotCodePersonalConfiguration.getInstance(this).languageServerExtraArgsList.toTypedArray()
+        extraArgs = RobotCodePersonalConfiguration.getInstance(this).languageServerExtraArgsList.toTypedArray(),
+        module = module
     )
 }
 
 /**
- * Starts the language server and connects to it through a local socket. [commandLineFor] builds the command line for
- * the port that the server connects to.
+ * Starts the language server of [module], or without [module] the project's one, and connects to it through a local
+ * socket. [commandLineFor] builds the command line for the port that the server connects to.
  */
 class RobotCodeLanguageServer(
     private val project: Project,
-    private val commandLineFor: (port: Int) -> GeneralCommandLine = { port -> project.languageServerCommandLine("$port") }
+    private val module: Module? = null,
+    private val commandLineFor: (port: Int) -> GeneralCommandLine = { port ->
+        project.languageServerCommandLine("$port", module)
+    }
 ) : OSProcessStreamConnectionProvider() {
 
     private val logHandlers = CopyOnWriteArrayList<LanguageServerLogErrorHandler>()
@@ -50,7 +56,7 @@ class RobotCodeLanguageServer(
     private var clientSocket: Socket? = null
 
     override fun getInitializationOptions(rootUri: VirtualFile?): Any {
-        return RobotCodeServerSettingsMapper.toInitializationOptions(project)
+        return RobotCodeServerSettingsMapper.toInitializationOptions(project, module)
     }
 
     // LSP4IJ writes the server's stderr into the server's log through the handlers it registers here; stdout goes to
@@ -77,7 +83,7 @@ class RobotCodeLanguageServer(
             // Without it, LSP4IJ would start the server again for every editor that needs it. A stop during the start,
             // for a restart or because the project closes, is no failed start.
             if (!stopped.get()) {
-                project.langServerManager.reportStartFailure()
+                project.langServerManager.reportStartFailure(module)
             }
             throw if (e is CantRunException) CannotStartProcessException(e.message) else e
         }
@@ -90,7 +96,7 @@ class RobotCodeLanguageServer(
             commandLine = commandLineFor(listener.localPort)
             thisLogger().info("Start robotcode language server with command $commandLine")
             // what this server gets, for deciding later whether a settings change needs a restart
-            project.recordServerSnapshot()
+            project.recordServerSnapshot(module)
             super.start()
         } catch (e: Exception) {
             // no server will connect

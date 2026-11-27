@@ -44,24 +44,23 @@ class RobotCodeSwitchTest : BasePlatformTestCase() {
     }
 
     private fun setProjectState(state: EnvironmentState) {
-        environment.checks.setState(environment.projectInterpreter, state)
+        environment.checks.setState(environment.interpreterOf(module), state)
     }
 
-    fun testIsEnabledNeedsEverySwitchAndAUsableInterpreter() {
+    // the interpreter decides per module, see RobotCodeLanguageServerTest
+    fun testIsEnabledNeedsEverySwitch() {
         val factory = RobotCodeLanguageServerFactory()
         val manager = project.langServerManager
         for (blocked in listOf(false, true)) {
             for (disabled in listOf(false, true)) {
                 for (session in listOf(false, true)) {
-                    for (state in listOf(usable, notInstalled)) {
-                        if (blocked) manager.reportStartFailure() else manager.allowStart()
-                        settings.disableExtension = disabled
-                        if (session) manager.disableForSession() else manager.enableForSession()
-                        setProjectState(state)
+                    if (blocked) manager.reportStartFailure() else manager.allowStart()
+                    settings.disableExtension = disabled
+                    if (session) manager.disableForSession() else manager.enableForSession()
+                    setProjectState(usable)
 
-                        val expected = !blocked && !disabled && !session && state == usable
-                        assertEquals("$blocked $disabled $session $state", expected, factory.isEnabled(project))
-                    }
+                    val expected = !blocked && !disabled && !session
+                    assertEquals("$blocked $disabled $session", expected, factory.isEnabled(project))
                 }
             }
         }

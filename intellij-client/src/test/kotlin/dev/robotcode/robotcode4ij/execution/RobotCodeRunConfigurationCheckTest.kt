@@ -121,7 +121,7 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
             val problem = problem(configuration)
 
             assertInstanceOf(problem, RuntimeConfigurationError::class.java)
-            assertEquals(result.messageFor(InterpreterOwner.RUN_CONFIGURATION), problem!!.localizedMessage)
+            assertEquals(result.messageFor(InterpreterOwner.RunConfiguration), problem!!.localizedMessage)
             assertNotNull(problem.configurationQuickFix)
         }
     }
@@ -157,7 +157,7 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
         val problem = problem(configuration)
 
         assertInstanceOf(problem, RuntimeConfigurationWarning::class.java)
-        assertEquals(failed.messageFor(InterpreterOwner.RUN_CONFIGURATION), problem!!.localizedMessage)
+        assertEquals(failed.messageFor(InterpreterOwner.RunConfiguration), problem!!.localizedMessage)
     }
 
     fun testInterpreterWithoutAResultIsCheckedInTheBackgroundAndReportsNothing() {
@@ -185,7 +185,8 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
     fun testConfigurationWithoutAnInterpreterGetsOnlyPyCharmsError() {
         // the module of the light test has no interpreter
         val configuration = RobotCodeRunConfiguration(project, factory)
-        val ours = InterpreterOwner.entries.map { EnvironmentResult.NoInterpreter.messageFor(it) } +
+        val ours = listOf(InterpreterOwner.Project, InterpreterOwner.Module(module.name), InterpreterOwner.RunConfiguration)
+            .map { EnvironmentResult.NoInterpreter.messageFor(it) } +
             RobotCodeBundle.message("run.remoteInterpreter")
 
         val problem = problem(configuration)
@@ -203,15 +204,15 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
     fun testRunFollowsTheInterpreterOfTheConfigurationNotTheProjects() {
         val (configuration, interpreter) = configurationWith(missingPython())
         environment.checks.setState(interpreter, usable)
-        environment.checks.setState(environment.projectInterpreter, notInstalled)
+        environment.checks.setState(environment.interpreterOf(module), notInstalled)
 
         assertInstanceOf(stateOf(configuration), RobotCodeRunProfileState::class.java)
 
         environment.checks.setState(interpreter, notInstalled)
-        environment.checks.setState(environment.projectInterpreter, usable)
+        environment.checks.setState(environment.interpreterOf(module), usable)
 
         val error = Assert.assertThrows(CantRunException::class.java) { stateOf(configuration) }
-        assertEquals(notInstalled.messageFor(InterpreterOwner.RUN_CONFIGURATION), error.message)
+        assertEquals(notInstalled.messageFor(InterpreterOwner.RunConfiguration), error.message)
     }
 
     // the target, with a usable interpreter

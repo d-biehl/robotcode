@@ -3,6 +3,7 @@ package dev.robotcode.robotcode4ij
 import com.google.gson.JsonObject
 import com.intellij.execution.CantRunException
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettingsMapper
 import dev.robotcode.robotcode4ij.lsp.languageServerCommandLine
@@ -40,6 +41,11 @@ internal data class DiscoverySnapshot(
 /** Whether a change needs a restart of the language server, a full discovery, or both. */
 internal data class RestartWork(val server: Boolean, val discovery: Boolean)
 
+/** Whether a running server that got [old] would get something else now, [new]; without either, nothing changed. */
+internal fun serverChanged(old: ServerSnapshot?, new: ServerSnapshot?): Boolean {
+    return old != null && new != null && old != new
+}
+
 /**
  * Compares what the running server and the last discovery got with what they would get now. Without a server or a
  * discovery that ran before, there is nothing to compare, and nothing is needed.
@@ -51,30 +57,36 @@ internal fun decideRestart(
     newDiscovery: DiscoverySnapshot?
 ): RestartWork {
     return RestartWork(
-        server = oldServer != null && newServer != null && oldServer != newServer,
+        server = serverChanged(oldServer, newServer),
         discovery = oldDiscovery != null && newDiscovery != null && oldDiscovery != newDiscovery
     )
 }
 
 private const val PORT_PLACEHOLDER = "<port>"
 
-/** What the language server would get now, or null when its command line cannot be built. */
-internal fun Project.serverSnapshot(): ServerSnapshot? {
+/**
+ * What the language server of [module], or without [module] the server of the whole project, would get now, or null
+ * when its command line cannot be built.
+ */
+internal fun Project.serverSnapshot(module: Module? = null): ServerSnapshot? {
     return try {
         ServerSnapshot(
-            languageServerCommandLine(PORT_PLACEHOLDER),
-            RobotCodeServerSettingsMapper.toJsonTree(this),
-            RobotCodeServerSettingsMapper.toInitializationOptions(this)
+            languageServerCommandLine(PORT_PLACEHOLDER, module),
+            RobotCodeServerSettingsMapper.toJsonTree(this, module),
+            RobotCodeServerSettingsMapper.toInitializationOptions(this, module)
         )
     } catch (_: CantRunException) {
         null
     }
 }
 
-/** What a full discovery would run with now, or null when its command line cannot be built. */
-internal fun Project.discoverySnapshot(): DiscoverySnapshot? {
+/**
+ * What a full discovery of [module], or without [module] of the project's first module, would run with now, or null
+ * when its command line cannot be built.
+ */
+internal fun Project.discoverySnapshot(module: Module? = null): DiscoverySnapshot? {
     return try {
-        DiscoverySnapshot(fullDiscoveryCommandLine())
+        DiscoverySnapshot(fullDiscoveryCommandLine(module))
     } catch (_: CantRunException) {
         null
     }

@@ -91,10 +91,4 @@ class RobotCodeRootPythonPathModulesTest : HeavyPlatformTestCase() {
 
         assertEquals(listOf(root.path), entries(module))
     }
-
-    fun testNoEntriesWithoutAModuleThatHasAnInterpreter() {
-        mainModule()
-
-        assertEquals(emptyList<String>(), project.rootPythonPath(RobotCodeProjectConfiguration.ProjectState()))
-    }
 }

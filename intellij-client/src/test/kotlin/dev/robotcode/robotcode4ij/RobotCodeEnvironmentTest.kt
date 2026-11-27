@@ -237,9 +237,10 @@ class RobotCodeEnvironmentTest : BasePlatformTestCase() {
         waitForChecks(interpreter, 2)
     }
 
+    // unregistered SDKs: registering one is a change of its SDK, which checks a not usable interpreter again
     fun testRestartWithResetChecksTheInterpretersThatAreNotUsable() {
-        val notUsable = pythonInterpreterOf(registeredPythonSdk("Python F", missingPython("f")))
-        val usableToo = pythonInterpreterOf(registeredPythonSdk("Python G", missingPython("g")))
+        val notUsable = pythonInterpreterOf(pythonSdk("Python F", missingPython("f")))
+        val usableToo = pythonInterpreterOf(pythonSdk("Python G", missingPython("g")))
         environment.checks.setState(notUsable, tooOld)
         environment.checks.setState(usableToo, usable)
 
@@ -247,17 +248,6 @@ class RobotCodeEnvironmentTest : BasePlatformTestCase() {
 
         waitForChecks(notUsable, 1)
         waitForChecks(usableToo, 0)
-    }
-
-    // as when the stored settings or the roots announce a change while the project opens
-    fun testSettingsChangeBeforeTheStartupActivityChecksNothingAgain() {
-        environment.resetForTests(interpreterKnown = false)
-        environment.markRobotProject()
-        waitForChecks(noInterpreter, 1)
-
-        environment.settingsChanged()
-
-        waitForChecks(noInterpreter, 1)
     }
 
     fun testProjectSdkInheritedByTheModuleStartsOneCheck() {

@@ -5,14 +5,16 @@ import com.redhat.devtools.lsp4ij.LanguageServerEnablementSupport
 import com.redhat.devtools.lsp4ij.LanguageServerFactory
 import com.redhat.devtools.lsp4ij.client.LanguageClientImpl
 import com.redhat.devtools.lsp4ij.client.features.LSPClientFeatures
+import com.redhat.devtools.lsp4ij.client.features.LSPWorkspaceFolderFeature
+import com.redhat.devtools.lsp4ij.features.workspaceFolder.WorkspaceFolderStrategy
 import com.redhat.devtools.lsp4ij.server.StreamConnectionProvider
-import dev.robotcode.robotcode4ij.EnvironmentState
 import dev.robotcode.robotcode4ij.isRobotCodeDisabled
 import dev.robotcode.robotcode4ij.languageServerEnabled
+import dev.robotcode.robotcode4ij.lsp.RobotCodeModuleWorkspaceFolderStrategy.Companion.moduleOfInstanceRoot
 import dev.robotcode.robotcode4ij.lsp.features.RobotDiagnosticsFeature
 import dev.robotcode.robotcode4ij.lsp.features.RobotHoverFeature
 import dev.robotcode.robotcode4ij.lsp.features.RobotSemanticTokensFeature
-import dev.robotcode.robotcode4ij.robotCodeEnvironment
+import org.eclipse.lsp4j.WorkspaceFolder
 import org.eclipse.lsp4j.services.LanguageServer
 
 @Suppress("UnstableApiUsage") class RobotCodeLanguageServerFactory : LanguageServerFactory,
@@ -21,35 +23,36 @@ import org.eclipse.lsp4j.services.LanguageServer
         return RobotCodeLanguageServer(project)
     }
     
+    override fun createConnectionProvider(project: Project, instanceRoot: WorkspaceFolder): StreamConnectionProvider {
+        return RobotCodeLanguageServer(project, moduleOfInstanceRoot(project, instanceRoot))
+    }
+    
     override fun createClientFeatures(): LSPClientFeatures {
-        return super.createClientFeatures()
+        return RobotCodeClientFeatures()
             .setDiagnosticFeature(RobotDiagnosticsFeature())
             .setSemanticTokensFeature(RobotSemanticTokensFeature())
             .setHoverFeature(RobotHoverFeature())
+            .setWorkspaceFolderFeature(object : LSPWorkspaceFolderFeature() {
+                override fun createStrategy(): WorkspaceFolderStrategy = RobotCodeModuleWorkspaceFolderStrategy()
+            })
     }
     
     override fun createLanguageClient(project: Project): LanguageClientImpl {
         return RobotCodeLanguageClient(project)
     }
     
+    override fun createLanguageClient(project: Project, instanceRoot: WorkspaceFolder): LanguageClientImpl {
+        return RobotCodeLanguageClient(project, moduleOfInstanceRoot(project, instanceRoot))
+    }
+    
     override fun getServerInterface(): Class<out LanguageServer?> {
         return RobotCodeServerApi::class.java
     }
     
+    // the interpreter decides per module, in the client features of the module's server
     override fun isEnabled(project: Project): Boolean {
         val manager = project.langServerManager
-        if (manager.isStartBlocked || manager.isDisabledForSession || project.isRobotCodeDisabled) {
-            return false
-        }
-        
-        // never waits for the check: without a result, LSP4IJ starts nothing yet, and a usable result starts the
-        // server; while the module is not chosen, the state is not usable either
-        val environment = project.robotCodeEnvironment
-        val (interpreter, state) = environment.projectInterpreterAndState
-        if (state == EnvironmentState.Unknown) {
-            environment.requestCheck(interpreter)
-        }
-        return state.isUsable
+        return !manager.isStartBlocked && !manager.isDisabledForSession && !project.isRobotCodeDisabled
     }
     
     // LSP4IJ disables the server from the Language Servers tool window and after repeated failed starts

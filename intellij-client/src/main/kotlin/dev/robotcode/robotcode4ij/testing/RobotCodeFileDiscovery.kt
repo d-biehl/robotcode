@@ -1,6 +1,7 @@
 package dev.robotcode.robotcode4ij.testing
 
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import dev.robotcode.robotcode4ij.buildRobotCodeCommandLine
 import dev.robotcode.robotcode4ij.configuration.RobotCodeProjectConfiguration
@@ -11,12 +12,13 @@ import dev.robotcode.robotcode4ij.rootPythonPath
 import dev.robotcode.robotcode4ij.utils.escapeRobotGlob
 
 /**
- * The command line of the full discovery of the project.
+ * The command line of the full discovery of [module], or without [module] of the project's first module, with the
+ * module's interpreter in the module's folder.
  */
-internal fun Project.fullDiscoveryCommandLine(): GeneralCommandLine {
-    val arguments = fullDiscoveryArguments(robotSettings, rootPythonPath())
-    return buildRobotCodeCommandLine(arguments.toTypedArray(), format = "json")
-        .withCharset(Charsets.UTF_8).withWorkDirectory(basePath)
+internal fun Project.fullDiscoveryCommandLine(module: Module? = null): GeneralCommandLine {
+    val arguments = fullDiscoveryArguments(robotSettings, rootPythonPath(module = module))
+    return buildRobotCodeCommandLine(arguments.toTypedArray(), format = "json", module = module)
+        .withCharset(Charsets.UTF_8)
 }
 
 /**

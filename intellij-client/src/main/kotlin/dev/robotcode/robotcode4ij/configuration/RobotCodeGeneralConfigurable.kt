@@ -1,16 +1,16 @@
 package dev.robotcode.robotcode4ij.configuration
 
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.options.BoundSearchableConfigurable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogPanel
-import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.panel
-import dev.robotcode.robotcode4ij.ModuleChoice
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.editor.updateRobotCodeStatusBar
 import dev.robotcode.robotcode4ij.publishRobotCodeSettingsChanged
-import dev.robotcode.robotcode4ij.robotCodeEnvironment
+import dev.robotcode.robotcode4ij.robotModules
 import dev.robotcode.robotcode4ij.robotCodeSwitchChanged
 import javax.swing.JLabel
 
@@ -27,80 +27,91 @@ class RobotCodeGeneralConfigurable(private val project: Project) : BoundSearchab
     private val personalSettings = RobotCodePersonalConfiguration.getInstance(project)
     private val applicationSettings = RobotCodeApplicationConfiguration.getInstance()
 
-    // the profile selection of the page, which Apply stores
-    private var profiles: List<String> = personalSettings.profiles.toList()
+    // the modules with a profile selection, the only one in a project with one module; the settings for new projects
+    // have none
+    private val profileModules: List<Module> = if (project.isDefault) emptyList() else project.robotModules()
 
-    // the modules with a Python interpreter, which the page offers while there are several
-    private val pythonModules = project.robotCodeEnvironment.pythonModuleNames
+    // the profile selection of each module as the page shows it, by the module's name, which Apply stores
+    private val profiles = LinkedHashMap<String, List<String>>()
 
-    // the module that RobotCode uses now, or null while it waits for the choice
-    private fun chosenModule(): String? {
-        return (project.robotCodeEnvironment.moduleChoice as? ModuleChoice.Resolved)?.moduleName
+    private fun storedProfiles(): Map<String, List<String>> {
+        return profileModules.associate { it.name to personalSettings.profilesOf(it) }
     }
 
     // RobotCode has no topic in the IDE help, so the settings dialog falls back to the parent's topic
     override fun getHelpTopic(): String? = null
 
     override fun createPanel(): DialogPanel {
-        lateinit var profilesLabel: JLabel
+        val labels = HashMap<String, JLabel>()
         fun showProfiles() {
-            profilesLabel.text = profiles.joinToString(", ")
-                .ifEmpty { RobotCodeBundle.message("settings.general.profiles.default") }
+            labels.forEach { (name, label) ->
+                label.text = profiles[name].orEmpty().joinToString(", ")
+                    .ifEmpty { RobotCodeBundle.message("settings.general.profiles.default") }
+            }
         }
+        profiles.putAll(storedProfiles())
 
         return panel {
             row {
                 checkBox(RobotCodeBundle.message("settings.general.disableExtension"))
                     .bindSelected(personalSettings::disableExtension)
             }.rowComment(RobotCodeBundle.message("settings.general.disableExtension.comment"))
-            // the comment comes before visible, so that it is hidden with its row
-            row(RobotCodeBundle.message("settings.general.pythonModule")) {
-                comboBox(pythonModules).bindItem(
-                    { chosenModule() },
-                    { if (it != null && it != chosenModule()) personalSettings.pythonModule = it }
-                )
-            }.rowComment(RobotCodeBundle.message("settings.general.pythonModule.comment"))
-                .visible(pythonModules.size > 1)
             row(RobotCodeBundle.message("settings.general.extraArgs")) {
                 commandLineField(personalSettings::extraArgs)
             }.rowComment(RobotCodeBundle.message("settings.general.extraArgs.comment"))
-            row(RobotCodeBundle.message("settings.general.profiles")) {
-                profilesLabel = label("").component
-                showProfiles()
-                button(RobotCodeBundle.message("settings.general.profiles.select")) {
-                    project.chooseProfiles(profiles) { profiles = it }?.let { profiles = it }
-                    showProfiles()
+            // one row for each module, named after it in a project with several
+            profileModules.forEachIndexed { index, module ->
+                val title = if (ModuleManager.getInstance(project).modules.size > 1) {
+                    RobotCodeBundle.message("settings.general.profilesOfModule", module.name)
+                } else {
+                    RobotCodeBundle.message("settings.general.profiles")
                 }
-            }.rowComment(RobotCodeBundle.message("settings.general.profiles.comment"))
+                val row = row(title) {
+                    labels[module.name] = label("").component
+                    button(RobotCodeBundle.message("settings.general.profiles.select")) {
+                        val selection = profiles[module.name].orEmpty()
+                        project.chooseProfiles(module, selection) { profiles[module.name] = it }
+                            ?.let { profiles[module.name] = it }
+                        showProfiles()
+                    }
+                }
+                if (index == profileModules.lastIndex) {
+                    row.rowComment(RobotCodeBundle.message("settings.general.profiles.comment"))
+                }
+            }
+            showProfiles()
             row {
                 checkBox(RobotCodeBundle.message("settings.general.showWhatsNewOnUpdate"))
                     .bindSelected(applicationSettings::showWhatsNewOnUpdate)
             }.rowComment(RobotCodeBundle.message("settings.general.showWhatsNewOnUpdate.comment"))
 
-            onIsModified { profiles != personalSettings.profiles }
+            onIsModified { profiles != storedProfiles() }
             onReset {
-                profiles = personalSettings.profiles.toList()
+                profiles.clear()
+                profiles.putAll(storedProfiles())
                 showProfiles()
             }
-            onApply { personalSettings.profiles = profiles.toMutableList() }
+            onApply {
+                val stored = storedProfiles()
+                profiles.filter { (name, selection) -> stored[name] != selection }
+                    .forEach { (name, selection) -> personalSettings.setProfiles(name, selection) }
+            }
         }
     }
 
     override fun apply() {
         val disabled = personalSettings.disableExtension
-        val profilesBefore = personalSettings.profiles.toList()
-        val moduleBefore = personalSettings.pythonModule
+        val profilesBefore = storedProfiles()
         super.apply()
-        if (personalSettings.profiles != profilesBefore) {
+        if (storedProfiles() != profilesBefore) {
             project.updateRobotCodeStatusBar()
         }
         // switched on again, RobotCode starts with the other values of the page, and switched off, nothing restarts
         if (personalSettings.disableExtension != disabled) {
             project.robotCodeSwitchChanged()
         }
-        // the restart manager decides whether the change needs a restart or a discovery, and the environment follows
-        // another module
-        if (personalSettings.disableExtension == disabled || personalSettings.pythonModule != moduleBefore) {
+        // the restart manager decides whether the change needs a restart or a discovery, and of which modules
+        if (personalSettings.disableExtension == disabled) {
             project.publishRobotCodeSettingsChanged()
         }
     }

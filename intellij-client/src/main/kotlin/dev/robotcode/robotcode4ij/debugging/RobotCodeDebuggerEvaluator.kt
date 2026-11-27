@@ -14,6 +14,7 @@ import com.redhat.devtools.lsp4ij.ServerStatus
 import dev.robotcode.robotcode4ij.lsp.EvaluatableExpression
 import dev.robotcode.robotcode4ij.lsp.EvaluatableExpressionParams
 import dev.robotcode.robotcode4ij.lsp.RobotCodeLanguageServerManager
+import dev.robotcode.robotcode4ij.lsp.RobotCodeModuleWorkspaceFolderStrategy
 import dev.robotcode.robotcode4ij.lsp.RobotCodeServerApi
 import dev.robotcode.robotcode4ij.lsp.langServerManager
 import kotlinx.coroutines.CancellationException
@@ -105,15 +106,19 @@ class RobotCodeDebuggerEvaluator(
     override fun getExpressionInfoAtOffsetAsync(
         project: Project, document: Document, offset: Int, sideEffectsAllowed: Boolean
     ): Promise<ExpressionInfo?> {
-        val file = FileDocumentManager.getInstance().getFile(document)
-        if (file == null || project.langServerManager.status != ServerStatus.started) return resolvedPromise(null)
+        val file = FileDocumentManager.getInstance().getFile(document) ?: return resolvedPromise(null)
+        // the server of the module that serves the file, see RobotCodeModuleWorkspaceFolderStrategy.servingModule
+        val module = RobotCodeModuleWorkspaceFolderStrategy.servingModule(file, project)
+        val status = module?.let { project.langServerManager.statusOf(it) } ?: project.langServerManager.status
+        if (status != ServerStatus.started) return resolvedPromise(null)
         val params = runReadActionBlocking {
             EvaluatableExpressionParams(
                 TextDocumentIdentifier(LSPIJUtils.toUriAsString(file)), LSPIJUtils.toPosition(offset, document)
             )
         }
         val promise = AsyncPromise<ExpressionInfo?>()
-        LanguageServerManager.getInstance(project).getLanguageServer(RobotCodeLanguageServerManager.LANGUAGE_SERVER_ID)
+        LanguageServerManager.getInstance(project)
+            .getLanguageServer(RobotCodeLanguageServerManager.LANGUAGE_SERVER_ID, file)
             .thenCompose {
                 (it?.server as? RobotCodeServerApi)?.getEvaluatableExpression(params)
                     ?: CompletableFuture.completedFuture(null)

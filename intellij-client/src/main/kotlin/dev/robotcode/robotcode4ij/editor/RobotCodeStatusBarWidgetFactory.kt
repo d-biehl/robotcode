@@ -6,6 +6,7 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
@@ -18,14 +19,18 @@ import com.intellij.openapi.wm.WindowManager
 import com.intellij.openapi.wm.impl.status.widget.StatusBarWidgetsManager
 import com.intellij.ui.EditorNotifications
 import dev.robotcode.robotcode4ij.EnvironmentState
+import dev.robotcode.robotcode4ij.InterpreterOwner
 import dev.robotcode.robotcode4ij.PythonInterpreter
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.RobotCodeEnvironmentListener
 import dev.robotcode.robotcode4ij.RobotIcons
 import dev.robotcode.robotcode4ij.configuration.RobotCodePersonalConfiguration
+import dev.robotcode.robotcode4ij.firstModule
 import dev.robotcode.robotcode4ij.isRobotCodeDisabled
 import dev.robotcode.robotcode4ij.lsp.ProjectInfo
+import dev.robotcode.robotcode4ij.lsp.langServerManager
 import dev.robotcode.robotcode4ij.lsp.robotCodeProjectInfo
+import dev.robotcode.robotcode4ij.pythonInterpreterOf
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
 import org.jetbrains.annotations.NonNls
 import javax.swing.Icon
@@ -40,15 +45,16 @@ internal fun widgetContent(
     state: EnvironmentState,
     info: ProjectInfo?,
     profiles: List<String>,
-    interpreterPath: String?
+    interpreterPath: String?,
+    owner: InterpreterOwner = InterpreterOwner.Project
 ): WidgetContent {
     val name = RobotCodeBundle.message("statusBar.name")
     return when {
         disabled -> WidgetContent(RobotCodeBundle.message("statusBar.off"), listOf(RobotCodeBundle.message("statusBar.disabled")))
         state is EnvironmentState.Failed || (state is EnvironmentState.Checked && !state.isUsable) ->
-            WidgetContent(name, listOf(state.message), error = true)
+            WidgetContent(name, listOf(state.messageFor(owner)), error = true)
 
-        state !is EnvironmentState.Checked -> WidgetContent(name, listOf(state.message))
+        state !is EnvironmentState.Checked -> WidgetContent(name, listOf(state.messageFor(owner)))
         info?.robotVersionString == null -> WidgetContent(name, listOf(RobotCodeBundle.message("statusBar.waiting")))
         else -> {
             val text = RobotCodeBundle.message("statusBar.robot", info.robotVersionString) +
@@ -72,6 +78,24 @@ internal fun widgetContent(
             WidgetContent(text, tooltip)
         }
     }
+}
+
+/**
+ * What the widget shows for the server of [module], with the module's interpreter and profile selection, or without
+ * [module] for the project's first module.
+ */
+internal fun Project.robotCodeWidgetContent(module: Module?): WidgetContent {
+    val shown = module ?: firstModule
+    val environment = robotCodeEnvironment
+    val interpreter = shown?.let { environment.interpreterOf(it) } ?: pythonInterpreterOf(null)
+    return widgetContent(
+        isRobotCodeDisabled,
+        environment.state(interpreter),
+        robotCodeProjectInfo.infoOf(module),
+        RobotCodePersonalConfiguration.getInstance(this).profilesOf(shown),
+        interpreter.homePath,
+        shown?.let { environment.ownerOf(it) } ?: InterpreterOwner.Project
+    )
 }
 
 class RobotCodeStatusBarWidgetFactory : StatusBarWidgetFactory {
@@ -99,16 +123,8 @@ class RobotCodeStatusBarWidgetFactory : StatusBarWidgetFactory {
 
         override fun getPresentation(): StatusBarWidget.WidgetPresentation = this
 
-        private fun content(): WidgetContent {
-            val environment = project.robotCodeEnvironment
-            return widgetContent(
-                project.isRobotCodeDisabled,
-                environment.projectState,
-                project.robotCodeProjectInfo.info,
-                RobotCodePersonalConfiguration.getInstance(project).profiles.toList(),
-                environment.projectInterpreter.homePath
-            )
-        }
+        // the server of the module that the selected editor's file belongs to, see shownModule
+        private fun content(): WidgetContent = project.robotCodeWidgetContent(project.langServerManager.shownModule())
 
         override fun getSelectedValue(): String = content().text
 

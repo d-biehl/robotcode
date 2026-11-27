@@ -31,20 +31,22 @@ class RobotCodeLanguageServerTest : BasePlatformTestCase() {
     }
 
     private fun setProjectState(state: EnvironmentState) {
-        environment.checks.setState(environment.projectInterpreter, state)
+        environment.checks.setState(environment.interpreterOf(module), state)
     }
 
     fun testCreatingTheProviderChecksNothingAndStartsNothing() {
         val server = RobotCodeLanguageServer(project)
 
-        assertEquals(EnvironmentState.Unknown, environment.projectState)
+        assertEquals(EnvironmentState.Unknown, environment.stateOf(module))
         assertNull(server.commandLine)
         assertFalse(server.isAlive)
     }
 
+    private fun robotFile() = myFixture.configureByText("suite.robot", "*** Test Cases ***\nFirst\n").virtualFile
+
     // LSP4IJ asks on the EDT, for example when a Robot file is opened.
-    fun testIsEnabledFollowsTheStateWithoutWaiting() {
-        val factory = RobotCodeLanguageServerFactory()
+    fun testAFileIsServedByTheStateOfItsModuleWithoutWaiting() {
+        val file = robotFile()
         val states = listOf(
             EnvironmentState.Checking to false,
             usable to true,
@@ -55,17 +57,17 @@ class RobotCodeLanguageServerTest : BasePlatformTestCase() {
             setProjectState(state)
             val start = System.nanoTime()
 
-            assertEquals(state.toString(), enabled, factory.isEnabled(project))
+            assertEquals(state.toString(), enabled, project.isServedByItsModule(file))
             // far below the 30 seconds that a check may take
             assertTrue(System.nanoTime() - start < 1_000_000_000)
-            assertEquals(state, environment.projectState)
+            assertEquals(state, environment.stateOf(module))
         }
     }
 
-    fun testIsEnabledRequestsACheckWithoutAResult() {
-        assertFalse(RobotCodeLanguageServerFactory().isEnabled(project))
+    fun testAFileRequestsACheckWithoutAResult() {
+        assertFalse(project.isServedByItsModule(robotFile()))
 
-        assertTrue(environment.projectState != EnvironmentState.Unknown)
+        assertTrue(environment.stateOf(module) != EnvironmentState.Unknown)
     }
 
     fun testIsEnabledIsFalseWhileTheStartIsBlocked() {
@@ -73,6 +75,21 @@ class RobotCodeLanguageServerTest : BasePlatformTestCase() {
         project.langServerManager.reportStartFailure()
 
         assertFalse(RobotCodeLanguageServerFactory().isEnabled(project))
+    }
+
+    fun testAFailedStartOfTheModulesServerLeavesItsFilesOut() {
+        val file = robotFile()
+        setProjectState(usable)
+        project.langServerManager.reportStartFailure(module)
+
+        assertFalse(project.isServedByItsModule(file))
+        assertTrue(RobotCodeLanguageServerFactory().isEnabled(project))
+    }
+
+    fun testTheProjectsSwitchesDecideWithoutTheInterpreter() {
+        setProjectState(EnvironmentState.Checked(EnvironmentResult.RobotNotInstalled))
+
+        assertTrue(RobotCodeLanguageServerFactory().isEnabled(project))
     }
 
     // LSP4IJ stops a server that has not connected yet when the project closes or the server restarts during its start

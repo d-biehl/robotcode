@@ -17,7 +17,7 @@ class RobotCodeBannerTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         environment.resetForTests()
-        environment.checks.setState(environment.projectInterpreter, notInstalled)
+        environment.checks.setState(environment.interpreterOf(module), notInstalled)
     }
 
     override fun tearDown() {

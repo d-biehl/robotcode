@@ -35,7 +35,7 @@ PyCharm and VS Code use the same RobotCode language server, so the language feat
 | Plugin for AI agents in the chat | Bundled for GitHub Copilot Chat | Not available, see [Working with AI Agents](/guides/ai-agents/setting-up/#in-pycharm) |
 | Status | Language status in the status bar | Status bar widget |
 | Python environment | From the Python extension; RobotCode notices a new environment and a later install of Robot Framework | The Python interpreter of the project; after an install, **Retry** in the banner checks it again |
-| Several projects in one window | Workspace folders, each with its own language server | Attached projects are modules of one project, which has one language server with the interpreter of the first module that has one |
+| Several projects in one window | Workspace folders, each with its own language server | Attached projects are modules of one project, each a Robot Framework project of its own, with its own language server, test discovery, profile selection and interpreter |
 | Settings | User, workspace and folder settings | Shared project settings and personal settings |
 | Completion in `robot.toml` | With the extension Even Better TOML, from RobotCode's JSON schema | From RobotCode's JSON schema, without further setup |
 | Switching Robocop, workspace diagnostics and debug logging on and off | Commands in the RobotCode menu | Robocop and workspace diagnostics on the settings pages, debug logging with **Extra args** on the page **Language Server** |

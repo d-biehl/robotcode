@@ -31,7 +31,6 @@ import dev.robotcode.robotcode4ij.InterpreterKind
 import dev.robotcode.robotcode4ij.PythonInterpreter
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.RobotCodeHelpers
-import dev.robotcode.robotcode4ij.configuration.RobotCodePersonalConfiguration
 import dev.robotcode.robotcode4ij.configuration.RobotCodeProjectConfiguration
 import dev.robotcode.robotcode4ij.debugging.IRobotCodeDebugProtocolServer
 import dev.robotcode.robotcode4ij.debugging.RobotCodeDebugProtocolClient
@@ -330,9 +329,11 @@ class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, en
         // the macros of the stored values, expanded with the data context of the run
         val configurator = ProgramParametersConfigurator()
         val settings = project.robotSettings
+        // the module of the configuration: its discovery, its roots and its profile selection
+        val module = config.module
         val robotArguments = robotFrameworkArguments(
-            mergeRobotOptions(settings, config.options, project.rootPythonPath(settings)), testManager.testItems,
-            testManager.supportsParseInclude,
+            mergeRobotOptions(settings, config.options, project.rootPythonPath(settings, module)),
+            testManager.testItemsOf(module), testManager.supportsParseInclude(module),
             expandPath = { configurator.expandPathAndMacros(it, config.module, project) ?: it },
             parseArguments = { ProgramParametersConfigurator.expandMacrosAndParseParameters(it) }
         )
@@ -343,11 +344,8 @@ class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, en
             pythonScriptPath = Function { RobotCodeHelpers.robotCodePath.pathString }
             additionalInterpreterParameters.addAll(listOf("-u", "-X", "utf8"))
             charset = Charsets.UTF_8
-            // the project selection as it is now, so that a change of it reaches existing configurations
-            val profiles = resolveRunProfiles(
-                config.options.profilesKind, config.options.profiles,
-                RobotCodePersonalConfiguration.getInstance(project).profiles.toList()
-            )
+            // the module's selection as it is now, so that a change of it reaches existing configurations
+            val profiles = config.runProfiles()
             val options = resolveRunDebugOptions(settings, config.options).also { runDebugOptions = it }
             addParameters(runArguments(profiles, settings.robotPaths, debug, debugPort, options, robotArguments))
             // PyCharm adds the configuration's environment variables and .env files afterwards, so they win

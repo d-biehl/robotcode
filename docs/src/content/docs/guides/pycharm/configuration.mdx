@@ -24,7 +24,7 @@ When you create, change or delete a `robot.toml`, `.robot.toml`, `pyproject.toml
 
 | Page | What it sets |
 | --- | --- |
-| General | **Disable extension**, **Extra args** for the `robotcode` commands RobotCode runs in the background, the selected configuration **Profiles**, and **Show whats new on update**, which shows a notification with a link to the news after RobotCode was updated. |
+| General | **Disable extension**, **Extra args** for the `robotcode` commands RobotCode runs in the background, the configuration **Profiles** selected for each module, and **Show whats new on update**, which shows a notification with a link to the news after RobotCode was updated. |
 | Editing | The **Completion** of private and deprecated keywords, of English headers and settings in files that use another language, and the style of section headers; the **Inlay Hints**. |
 | Robot | **Args**, **Paths**, **Python path**, **Env**, **Languages**, **Variables**, **Variable files**, **Output dir** and **Mode** for the runs, the test discovery and the analysis. **Add content roots to the Python path** and **Add source roots to the Python path**, both on, also put the content roots and the folders marked as Sources or Test Sources on the Python path, as PyCharm's Python run configurations do. |
 | Run | **Open output after run** (nothing, the report or the log) and **Open output target**. |
@@ -47,9 +47,9 @@ Applying a change restarts the language server or reads the tests again only whe
 
 ## The Python interpreter
 
-RobotCode runs its language server and its tools with the Python interpreter of the project. In a project with several modules, that is the interpreter of the module with the Robot Framework project, which RobotCode recognizes by a `robot.toml`, a dependency on Robot Framework or RobotCode, or Robot Framework files; without such a module, the first module with an interpreter. When several modules have them, RobotCode asks in a notification and in the banner which one to use, and **Module for RobotCode** on the settings page **General** changes the choice later. Runs use the interpreter of their run configuration, by default the same one. Choose it under **Settings | Python | Interpreter**, or with **Tools | RobotCode | Configure Python Interpreter...**. RobotCode brings its own tools along, so the interpreter needs only Python 3.10 or newer with Robot Framework 5.0 or newer, and Robocop if you want to use it.
+RobotCode runs its language server and its tools with the Python interpreter of the project. In a project with several modules, each module is a Robot Framework project of its own, as each workspace folder is in VS Code: its language server, its test discovery and its configuration profiles use the module's interpreter and run in the module's folder, so that the module's `robot.toml` and roots apply. A run from the gutter or a context menu runs in the module of what it runs, see [Running Tests](/guides/pycharm/running-tests/#run-configurations). Runs use the interpreter of their run configuration, by default that of its module. Choose it under **Settings | Python | Interpreter**, or with **Tools | RobotCode | Configure Python Interpreter...**. RobotCode brings its own tools along, so the interpreter needs only Python 3.10 or newer with Robot Framework 5.0 or newer, and Robocop if you want to use it.
 
-RobotCode checks the interpreter in the background when the project opens; the IDE stays usable meanwhile, and a run started before the result waits for it with a progress that you can cancel. When the interpreter does not fit, every open Robot Framework file shows a banner that names the problem: no interpreter is configured, it does not exist, Python is older than 3.10, Robot Framework is missing or older than 5.0, it is a remote interpreter, or the check itself failed.
+RobotCode checks the interpreter in the background when the project opens; the IDE stays usable meanwhile, and a run started before the result waits for it with a progress that you can cancel. When an interpreter does not fit, the Robot Framework files of its modules show a banner that names the problem: no interpreter is configured, it does not exist, Python is older than 3.10, Robot Framework is missing or older than 5.0, it is a remote interpreter, or the check itself failed.
 
 <ThemeImage
   folder="pycharm"
@@ -57,13 +57,13 @@ RobotCode checks the interpreter in the background when the project opens; the I
   alt="The banner above orders.robot: Robot Framework is not installed in the Python interpreter of the project. RobotCode needs Python 3.10 or newer with Robot Framework 5.0 or newer. With the actions Configure Python Interpreter..., Retry and Disable RobotCode for This Project."
 />
 
-The banner offers **Configure Python Interpreter...**, **Retry**, which checks the interpreter again after you installed Robot Framework, and **Disable RobotCode for This Project**. Until the interpreter fits, the status bar widget shows an error, no language server runs and no run markers appear. Choosing another interpreter for the project restarts RobotCode by itself.
+The banner offers **Configure Python Interpreter...**, **Retry**, which checks the interpreter again after you installed Robot Framework, and **Disable RobotCode for This Project**. Until the interpreter fits, the status bar widget shows an error while such a file is selected, and the language server and the test discovery of its module do not run, so its files show no run markers. Choosing another interpreter for a module restarts the language server and the test discovery of that module by itself.
 
 Remote interpreters, such as WSL, Docker or SSH, are not supported yet; RobotCode needs a local interpreter for the project and for runs.
 
 ## Configuration profiles
 
-The profiles of `robot.toml` let one project run against different environments, for example a local shop and a staging server. **Tools | RobotCode | Select Configuration Profiles...**, or **Select...** at **Profiles** on the settings page **General**, chooses the profiles that the language server, the test discovery and runs use:
+The profiles of `robot.toml` let one project run against different environments, for example a local shop and a staging server. **Tools | RobotCode | Select Configuration Profiles...**, or **Select...** at **Profiles** on the settings page **General**, chooses the profiles that the language server, the test discovery and the runs of a module use. In a project with several modules, each module with Robot Framework files has a selection of its own: the page **General** shows **Profiles** for each of them, and the action asks for the module first, with the module of the file in the selected editor at the top:
 
 <ThemeImage
   folder="pycharm"
@@ -71,12 +71,12 @@ The profiles of `robot.toml` let one project run against different environments,
   alt="The list of the dialog Select Configuration Profiles with the profiles ci, Staging shop, and dev, Local shop in Firefox."
 />
 
-Without a selection, the `default-profiles` of `robot.toml` apply. The selection is personal, and the status bar widget shows it. A run configuration can choose its own profiles with the option **Configuration profiles**, and **Run with Profile...** runs once with another one, see [Running Tests](/guides/pycharm/running-tests/#running-with-a-profile).
+Without a selection, the `default-profiles` of `robot.toml` apply. The selection is personal, and the status bar widget shows that of the module of the selected file. A run configuration can choose its own profiles with the option **Configuration profiles**, and **Run with Profile...** runs once with another one, see [Running Tests](/guides/pycharm/running-tests/#running-with-a-profile).
 
-When the selection names a profile that `robot.toml` does not define, for example after it was renamed, test discovery and runs stop. RobotCode reports it after the language server has started, with **Remove from Selection** and **Select Configuration Profiles...**.
+When the selection names a profile that `robot.toml` does not define, for example after it was renamed, test discovery and runs stop. RobotCode reports it after the language server of the module has started, with **Remove from Selection** and **Select Configuration Profiles...**.
 
 ## Switching RobotCode off
 
 **Disable extension** on the settings page **General**, or **Disable RobotCode for This Project** in the banner, switches RobotCode off for the project: no language server, no test discovery and no run markers. **Tools | RobotCode | Enable RobotCode for This Project** switches it on again.
 
-RobotCode runs one language server per project, in the project folder.
+RobotCode runs one language server per module, in the module's folder.

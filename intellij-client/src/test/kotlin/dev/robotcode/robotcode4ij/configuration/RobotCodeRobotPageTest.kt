@@ -71,8 +71,8 @@ class RobotCodeRobotPageTest : BasePlatformTestCase() {
         val source = RobotCodeBundle.message("settings.robot.addSourceRoots.comment")
 
         for (part in listOf(
-            "module whose Python interpreter RobotCode uses", "modules it depends on",
-            "analysis, test discovery and test runs", "PyCharm's Python run configurations"
+            "content roots of a module", "modules it depends on",
+            "Python path of that module's analysis, test discovery and test runs", "PyCharm's Python run configurations"
         )) {
             assertTrue(part, content.contains(part))
         }
