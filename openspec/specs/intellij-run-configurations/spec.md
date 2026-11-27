@@ -99,7 +99,7 @@ Saved configurations, temporary configurations, configuration templates and conf
 
 ### Requirement: The files and folders target
 
-A run with the "Files and folders" target SHALL pass the listed files and folders to Robot Framework as paths, after all options. With an empty list, it SHALL pass no paths, so that the paths of the selected `robot.toml` configuration apply, or the project folder when it sets none. New configurations SHALL start with an empty list. The editor SHALL say what an empty list runs, that given paths replace the paths of `robot.toml`, and that the top-level suite is then named after the given path.
+A run with the "Files and folders" target SHALL pass the listed files and folders to Robot Framework as paths, after all options. With an empty list, it SHALL pass no paths, so that the paths of the selected `robot.toml` configuration apply, or the working directory when it sets none. New configurations SHALL start with an empty list. The editor SHALL say what an empty list runs, that given paths replace the paths of `robot.toml`, and that the top-level suite is then named after the given path.
 
 #### Scenario: New configuration
 
@@ -169,7 +169,7 @@ The template of Robot Framework run configurations SHALL use the same editor as 
 
 ### Requirement: Runs use the configuration's interpreter and environment
 
-A run SHALL start the bundled `robotcode` with the configuration's Python interpreter, interpreter options, working directory and environment, prepared the way PyCharm prepares its own Python runs, including the activation of a virtualenv or conda interpreter. Without changes in the editor, a run SHALL use the Python interpreter that RobotCode uses for the language server, the project folder as working directory and no `PYTHONPATH` entries from the project's roots, as runs did before.
+A run SHALL start the bundled `robotcode` with the configuration's Python interpreter, interpreter options, working directory and environment, prepared the way PyCharm prepares its own Python runs, including the activation of a virtualenv or conda interpreter. Without changes in the editor, a run SHALL use the Python interpreter of the configuration's module, the module's folder as working directory and no `PYTHONPATH` entries from the project's roots, as runs did before.
 
 #### Scenario: Defaults
 
@@ -409,7 +409,7 @@ At any other position in a suite file, Run and Debug from the editor's context m
 
 ### Requirement: Several selected items run together
 
-When several suite files, folders or results-tree nodes are selected and the user chooses Run or Debug, the plugin SHALL create one configuration for all of them. It SHALL leave out duplicates and items whose parent is also selected. The configuration SHALL be named after the number of items, for example "Robot: 2 items".
+When several suite files, folders or results-tree nodes of one module are selected and the user chooses Run or Debug, the plugin SHALL create one configuration for all of them. It SHALL leave out duplicates and items whose parent is also selected. The configuration SHALL be named after the number of items, for example "Robot: 2 items". For items of several modules, the plugin SHALL NOT offer a Robot Framework run.
 
 #### Scenario: Two suite files
 
@@ -420,6 +420,11 @@ When several suite files, folders or results-tree nodes are selected and the use
 
 - **WHEN** the user selects the folder `tests` and the file `tests/sample.robot` and chooses Run
 - **THEN** the run's configuration selects only the folder suite `tests`
+
+#### Scenario: Items of two modules
+
+- **WHEN** the user selects a suite file of `a` and one of `b` in the Project view
+- **THEN** the context menu offers no Robot Framework run or debug for them
 
 ### Requirement: Target of a configuration for several items
 
@@ -555,7 +560,7 @@ Every run SHALL pass `-dp` for each entry of "Paths" on the "Robot" page, or `-d
 
 ### Requirement: The configuration profiles option
 
-The editor of a Robot Framework run configuration SHALL offer "Configuration profiles" under "Modify options", in its Robot Framework section, with the choices "Project selection", "Default profiles of robot.toml" and "Custom". For "Custom", the editor SHALL show the chosen profile names and a "Select..." button that opens the profile list of the General page with the configuration's names as the selection; confirming the list SHALL put the checked names into the editor.
+The editor of a Robot Framework run configuration SHALL offer "Configuration profiles" under "Modify options", in its Robot Framework section, with the choices "Module selection", "Default profiles of robot.toml" and "Custom". For "Custom", the editor SHALL show the chosen profile names and a "Select..." button that opens the profile list of the configuration's module with the configuration's names as the selection; confirming the list SHALL put the checked names into the editor.
 
 #### Scenario: Custom profiles survive a restart
 
@@ -564,7 +569,7 @@ The editor of a Robot Framework run configuration SHALL offer "Configuration pro
 
 ### Requirement: Configuration profiles of earlier and shared configurations
 
-A configuration stored before "Configuration profiles" existed SHALL open with "Project selection". A configuration stored as a project file SHALL hold a choice other than "Project selection" together with its profile names.
+A configuration stored before "Configuration profiles" existed SHALL open with "Module selection". A configuration stored as a project file SHALL hold a choice other than "Module selection" together with its profile names.
 
 #### Scenario: Stored as a project file
 
@@ -574,7 +579,7 @@ A configuration stored before "Configuration profiles" existed SHALL open with "
 #### Scenario: Configuration of an earlier version
 
 - **WHEN** a configuration saved before this option existed is opened
-- **THEN** its choice is "Project selection"
+- **THEN** its choice is "Module selection"
 
 ### Requirement: Run & Debug options per configuration
 
@@ -713,3 +718,31 @@ The menu of the run marker of a Robot Framework test, task or suite SHALL offer 
 
 - **WHEN** the user clicks the run marker on line 1 of a suite file in PyCharm Professional
 - **THEN** the menu shows the same entries as the run marker of a test
+
+### Requirement: A run runs in the module of what it runs
+
+A configuration that the plugin creates for a test, task, suite, file or folder SHALL get the module of that file or folder, and SHALL run with the module's interpreter, its roots and the result of its discovery. A configuration added in the Run/Debug Configurations dialog and the configuration template SHALL get the first module that contains Robot Framework files, and without one the first module of the project.
+
+#### Scenario: Gutter run in the second module
+
+- **WHEN** the modules `a` and `b` have their own interpreters, and the user runs a test of `b` from the gutter
+- **THEN** the configuration's module is `b`, the run uses the interpreter of `b`, and the test runs
+
+#### Scenario: Configuration added in the dialog
+
+- **WHEN** the user adds a Robot Framework run configuration in the Run/Debug Configurations dialog of that project
+- **THEN** its module is `a`, the first module with Robot Framework files
+
+### Requirement: An empty working directory is the module's folder
+
+A run whose configuration leaves the working directory empty SHALL start in the folder of the configuration's module, its first content root, so that the module's `robot.toml` applies.
+
+#### Scenario: robot.toml of the second module
+
+- **WHEN** `b/robot.toml` sets a variable that a test of `b` logs, and the user runs that test from the gutter
+- **THEN** the run starts in the folder `b`, and the log shows the value from `b/robot.toml`
+
+#### Scenario: Project with one module
+
+- **WHEN** the project has one module with the project folder as content root, and the user runs a test from the gutter
+- **THEN** the run starts in the project folder, as before

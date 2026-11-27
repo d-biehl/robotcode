@@ -85,7 +85,7 @@ After a start of a module's language server failed, the plugin SHALL NOT start t
 
 ### Requirement: Restart and Clear Cache actions
 
-Tools | RobotCode | Restart RobotCode Language Server SHALL check the Python environment of every module again before it starts the servers of the modules, so that a problem fixed outside the IDE, such as installing Robot Framework, takes effect, and SHALL then run the test discovery of every module again. Tools | RobotCode | Clear Cache and Restart RobotCode Language Server SHALL clear the analysis cache of every running server and then restart as Restart does; when no server runs, it SHALL restart without clearing and without an error.
+Tools | RobotCode | Restart RobotCode Language Server SHALL check the Python environment of every module again before it starts the modules' servers, so that a problem fixed outside the IDE takes effect, and SHALL then run every module's test discovery again. Tools | RobotCode | Clear Cache and Restart RobotCode Language Server SHALL clear the analysis cache of every running server and then restart as Restart does; when no server runs, it SHALL restart without clearing and without an error.
 
 #### Scenario: Restart after installing Robot Framework
 
@@ -150,7 +150,7 @@ When a project is opened, the plugin SHALL start the language server and the fir
 
 ### Requirement: RobotCode in the Language Servers tool window
 
-Enabling the RobotCode server in the Language Servers tool window, which LSP4IJ offers for a server that has run in this session, SHALL uncheck the setting "Disable extension". Disabling a module's server there, and LSP4IJ's own disable after repeated failed starts, SHALL keep that server off until RobotCode is restarted or the project is opened again, without changing the setting, while the servers of the other modules keep running. The plugin's own stops and restarts SHALL NOT change whether a server is enabled.
+Enabling the RobotCode server in the Language Servers tool window, which LSP4IJ offers for a server that has run in this session, SHALL uncheck the setting "Disable extension". Disabling a module's server there, and LSP4IJ's own disable after repeated failed starts, SHALL keep that server off until RobotCode is restarted or the project is opened again, without changing the setting. The plugin's own stops and restarts SHALL NOT change whether a server is enabled.
 
 #### Scenario: Enabling in the Language Servers tool window
 
@@ -174,7 +174,7 @@ Enabling the RobotCode server in the Language Servers tool window, which LSP4IJ 
 
 ### Requirement: Status bar widget
 
-In a project that uses Robot Framework, the status bar SHALL show a RobotCode widget for the language server of the module of the file in the selected editor, or, without such a server, for the server that started first. While that server runs, the widget's text SHALL name the Robot Framework version and the configuration profiles selected for that module, for example "RF 7.5 · dev", and its tooltip SHALL list the RobotCode, Robot Framework, Robocop and Python versions, the interpreter, and the profiles, or that the `default-profiles` of robot.toml apply.
+In a project that uses Robot Framework, the status bar SHALL show a RobotCode widget for the server of the selected file's module, or, without such a server, for the server that started first. While that server runs, the widget's text SHALL name the Robot Framework version and the profiles selected for the module, and its tooltip SHALL list the RobotCode, Robot Framework, Robocop and Python versions, the interpreter, and the profiles or that robot.toml's `default-profiles` apply.
 
 #### Scenario: Running project with a profile
 
@@ -202,7 +202,7 @@ While the interpreter of the module the widget shows is not usable, the RobotCod
 
 ### Requirement: Actions of the status bar widget
 
-A click on the RobotCode widget SHALL open the RobotCode actions: Select Configuration Profiles..., Configure Python Interpreter..., Restart RobotCode Language Server, Clear Cache and Restart RobotCode Language Server and Show Language Server Log, and, while RobotCode is switched off, an action that enables it for the project. Configure Python Interpreter... and Show Language Server Log SHALL also be available under Tools | RobotCode. Show Language Server Log SHALL open the log of the server the widget shows.
+A click on the widget SHALL open the RobotCode actions: Select Configuration Profiles..., Configure Python Interpreter..., Restart RobotCode Language Server, Clear Cache and Restart RobotCode Language Server and Show Language Server Log, and, while RobotCode is switched off, an action that enables it for the project. Configure Python Interpreter... and Show Language Server Log SHALL also be in Tools | RobotCode. Show Language Server Log SHALL open the log of the server the widget shows.
 
 #### Scenario: Actions of the widget
 
