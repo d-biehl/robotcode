@@ -2,53 +2,80 @@
 
 ### Requirement: The banner follows the interpreter of the file's module
 
-The banner on a Robot file SHALL name the result of the interpreter of the module the file belongs to, and its Retry SHALL check that interpreter again. A Robot file of a module whose interpreter is usable SHALL show no banner, also when another module's interpreter is not usable.
+The banner on a Robot file SHALL name the result of the interpreter of the module the file belongs to, and its Retry SHALL check that interpreter again. In a project with several modules, its text SHALL name the module. A Robot file of a module whose interpreter is usable SHALL show no banner, also when another module's interpreter is not usable.
 
 #### Scenario: One module without Robot Framework
 
 - **WHEN** the interpreter of `a` has Robot Framework and that of `b` has none, and a Robot file of each module is open
-- **THEN** only the file of `b` shows the banner, and it says that Robot Framework is not installed
+- **THEN** only the file of `b` shows the banner, and it says that Robot Framework is not installed in the Python interpreter of the module `b`
 
-## MODIFIED Requirements
+### Requirement: Each module uses its own interpreter
 
-### Requirement: One interpreter for the project
+The language server, the test discovery and the profile list of a module SHALL use the module's Python interpreter, its own or the inherited one. A module without one SHALL get the result that no interpreter is configured. A project with one module SHALL use that module's interpreter, as before.
 
-The plugin SHALL use one Python interpreter per project for test discovery, the list of configuration profiles and as the default of new Robot Framework run configurations and their template; the language server of each module uses the module's own interpreter. A module counts if it has a Python interpreter, its own or the inherited one. When exactly one module counts, the plugin SHALL use its interpreter. The plugin SHALL write the chosen interpreter and the reason to idea.log.
+#### Scenario: Two modules with their own interpreters
+
+- **WHEN** the modules `a` and `b` both contain Robot Framework files and have different interpreters, and the project is opened for the first time
+- **THEN** no notification asks for a module, and the language server and the discovery of each module run with its interpreter
 
 #### Scenario: Project with one module
 
 - **WHEN** a PyCharm project with one module and its interpreter is opened
 - **THEN** the language server and discovery run with that interpreter, without waiting for the indexing of the project, as before
 
-#### Scenario: New run configuration
+## MODIFIED Requirements
 
-- **WHEN** the user adds a new Robot Framework run configuration in the project with "ModuleA" and "ModuleB" from the second scenario
-- **THEN** its interpreter is the interpreter of "ModuleB"
+### Requirement: Run markers only with a usable interpreter
+
+When the result of the check of a module's interpreter becomes not usable, a problem or a failed check, the plugin SHALL remove the run markers of the tests and suites of the modules with that interpreter; the markers of the other modules SHALL stay. When the interpreter becomes usable again, the markers SHALL appear again after the discovery that then runs. While a check is running, the markers SHALL stay as they are.
+
+#### Scenario: Robot Framework removed from the interpreter
+
+- **WHEN** a Robot Framework file shows run markers, and the project is switched to an interpreter without Robot Framework
+- **THEN** the run markers disappear from the open file, and the banner says that Robot Framework is not installed
+
+#### Scenario: Check failed
+
+- **WHEN** a Robot Framework file shows run markers, and the check of a newly chosen interpreter times out
+- **THEN** the run markers disappear, and the banner says that the check failed
+
+#### Scenario: Usable again
+
+- **WHEN** the markers were removed because Robot Framework was missing, and Robot Framework is then installed and the interpreter's paths are refreshed
+- **THEN** discovery runs, and the run markers appear again without reopening the file
+
+#### Scenario: Switching between usable interpreters
+
+- **WHEN** the project is switched from one usable interpreter to another
+- **THEN** the run markers stay while the new interpreter is checked
+
+#### Scenario: One module without Robot Framework
+
+- **WHEN** Robot files of `a` and `b` show run markers, and `b` is switched to an interpreter without Robot Framework
+- **THEN** the run markers disappear from the files of `b` and stay in those of `a`
+
+## REMOVED Requirements
+
+### Requirement: One interpreter for the project
+
+**Reason**: Each module is a Robot Framework project of its own and uses its own interpreter, see "Each module uses its own interpreter"; a run configuration takes the interpreter of its module, see `intellij-run-configurations`.
+
+**Migration**: None; a project with one module uses its interpreter as before.
+
+### Requirement: Several modules: Robot Framework projects are detected
+
+**Reason**: Without a chosen module nothing needs the detection; the modules whose language servers and discoveries start at opening are those with Robot Framework files or a `robot.toml`.
+
+**Migration**: None.
 
 ### Requirement: Several Robot Framework modules: the user is asked
 
-When the detection finds several Robot Framework projects, the plugin SHALL ask the user to choose one of them in a notification, and SHALL NOT start test discovery until a module is chosen. The language servers of the modules SHALL start without waiting for the choice.
+**Reason**: The language servers and discoveries of all such modules start without a choice.
 
-#### Scenario: Several Robot Framework modules
-
-- **WHEN** "ModuleA" and "ModuleB" both contain Robot Framework files and the project is opened for the first time
-- **THEN** a notification asks the user to choose between "ModuleA" and "ModuleB", the language servers of both modules start, each with its own interpreter, no discovery runs, and after the user chooses "ModuleB" discovery starts with its interpreter
+**Migration**: None; the notification no longer appears.
 
 ### Requirement: Several modules: the user's choice
 
-When several modules count, the plugin SHALL use the module the user has chosen. It SHALL store the choice for the current user only, not in the project's shared settings. The "General" settings page SHALL show the chosen module and let the user change it while several modules count. The plugin SHALL determine the choice again when the chosen module no longer exists or no longer counts.
+**Reason**: There is no choice of a module any more.
 
-#### Scenario: Changing the module
-
-- **WHEN** the user selects "ModuleA" instead of "ModuleB" on the "General" settings page and applies
-- **THEN** discovery runs again with the interpreter of "ModuleA", and the language servers of both modules keep running without a restart
-
-#### Scenario: Choice kept after a restart
-
-- **WHEN** the IDE is restarted after "ModuleB" was chosen
-- **THEN** the plugin uses "ModuleB" again without a notification, the project's `.idea/workspace.xml` holds the choice, and `.idea/robotcodeSettings.xml` does not
-
-#### Scenario: Chosen module removed
-
-- **WHEN** the user removes the chosen module from the project
-- **THEN** the plugin determines the choice again as on the first opening
+**Migration**: The "General" page no longer shows "Module for RobotCode", and the stored choice in `.idea/workspace.xml` is dropped at its next save.

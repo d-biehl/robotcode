@@ -24,6 +24,30 @@ The plugin SHALL run one RobotCode language server per module of a project. A mo
 - **WHEN** a project with one module is opened
 - **THEN** one RobotCode language server process runs, as before
 
+### Requirement: Robot files outside every module
+
+A Robot file that belongs to no module SHALL be served by the language server of the module whose interpreter or libraries contain the file. When no module or several modules contain it, the server of the only module SHALL serve it in a project with one module, and no server in a project with several, as in VS Code.
+
+#### Scenario: Resource file from an interpreter's site-packages
+
+- **WHEN** the interpreter of `b` has a library package in its `site-packages` with a resource file, and the user opens that resource file from a suite of `b` with Go to Definition
+- **THEN** the server of `b` serves the resource file, and its keywords and imports are resolved with the environment of `b`
+
+#### Scenario: Project with one module
+
+- **WHEN** a project with one module is open and the user opens a resource file from its interpreter's `site-packages`
+- **THEN** the one server serves it, as before
+
+#### Scenario: Resource file of a virtualenv that two modules share
+
+- **WHEN** `a` and `b` use the same virtualenv, and the user opens a resource file from its `site-packages`
+- **THEN** no RobotCode language server serves the file
+
+#### Scenario: File of no module's environment
+
+- **WHEN** the project has the modules `a` and `b`, and the user opens a Robot file that lies outside their content roots and libraries
+- **THEN** no RobotCode language server serves the file
+
 ### Requirement: A module's server needs a usable interpreter
 
 The plugin SHALL start the language server of a module only while the module's interpreter is usable. A module whose interpreter is not usable SHALL get no server, and the servers of the other modules SHALL keep running. When the module's interpreter becomes usable, its server SHALL start.
@@ -61,7 +85,7 @@ After a start of a module's language server failed, the plugin SHALL NOT start t
 
 ### Requirement: Restart and Clear Cache actions
 
-Tools | RobotCode | Restart RobotCode Language Server SHALL check the Python environment of every module again before it starts the servers of the modules, so that a problem fixed outside the IDE, such as installing Robot Framework, takes effect, and SHALL then run test discovery again. Tools | RobotCode | Clear Cache and Restart RobotCode Language Server SHALL clear the analysis cache of every running server and then restart as Restart does; when no server runs, it SHALL restart without clearing and without an error.
+Tools | RobotCode | Restart RobotCode Language Server SHALL check the Python environment of every module again before it starts the servers of the modules, so that a problem fixed outside the IDE, such as installing Robot Framework, takes effect, and SHALL then run the test discovery of every module again. Tools | RobotCode | Clear Cache and Restart RobotCode Language Server SHALL clear the analysis cache of every running server and then restart as Restart does; when no server runs, it SHALL restart without clearing and without an error.
 
 #### Scenario: Restart after installing Robot Framework
 
@@ -76,7 +100,7 @@ Tools | RobotCode | Restart RobotCode Language Server SHALL check the Python env
 #### Scenario: Restart with several modules
 
 - **WHEN** the servers of `a` and `b` run and the user chooses Restart RobotCode Language Server
-- **THEN** both servers restart, each with the interpreter of its module
+- **THEN** both servers restart, each with the interpreter of its module, and the discoveries of both modules run again
 
 ### Requirement: Initialization options
 
@@ -102,7 +126,7 @@ When the plugin starts a language server, the `initialize` request SHALL carry t
 
 ### Requirement: The language server starts only in Robot Framework projects
 
-When a project is opened, the plugin SHALL start the first full test discovery only if the project contains Robot Framework suite or resource files, or a `robot.toml` or `.robot.toml` file, and the language server of each module that contains such a file. It SHALL start the server of any other module when the first Robot Framework file of that module is opened, and the discovery with the first Robot Framework file of the project. It SHALL NOT start them for the default project or in LightEdit mode. In every case the start SHALL wait until the interpreter has been found usable.
+When a project is opened, the plugin SHALL start the language server and the first full test discovery of each module that contains Robot Framework suite or resource files, or a `robot.toml` or `.robot.toml` file. It SHALL start the server and the discovery of any other module when the first Robot Framework file of that module is opened. It SHALL NOT start them for the default project or in LightEdit mode. In every case the start SHALL wait until the module's interpreter has been found usable.
 
 #### Scenario: Python project without Robot Framework files
 
@@ -122,7 +146,7 @@ When a project is opened, the plugin SHALL start the first full test discovery o
 #### Scenario: Module without Robot Framework files
 
 - **WHEN** a project with the modules `a`, which contains `tests/a.robot`, and `web`, which contains no Robot Framework file, is opened
-- **THEN** only the server of `a` starts, and the server of `web` starts when the user creates a Robot file in `web`
+- **THEN** only the server and the discovery of `a` start, and those of `web` start when the user creates a Robot file in `web`
 
 ### Requirement: RobotCode in the Language Servers tool window
 
@@ -150,7 +174,7 @@ Enabling the RobotCode server in the Language Servers tool window, which LSP4IJ 
 
 ### Requirement: Status bar widget
 
-In a project that uses Robot Framework, the status bar SHALL show a RobotCode widget for the language server of the module of the file in the selected editor, or, without such a server, for the server that started first. While that server runs, the widget's text SHALL name the Robot Framework version and the selected configuration profiles, for example "RF 7.5 · dev", and its tooltip SHALL list the RobotCode, Robot Framework, Robocop and Python versions, the interpreter, and the profiles, or that the `default-profiles` of robot.toml apply.
+In a project that uses Robot Framework, the status bar SHALL show a RobotCode widget for the language server of the module of the file in the selected editor, or, without such a server, for the server that started first. While that server runs, the widget's text SHALL name the Robot Framework version and the configuration profiles selected for that module, for example "RF 7.5 · dev", and its tooltip SHALL list the RobotCode, Robot Framework, Robocop and Python versions, the interpreter, and the profiles, or that the `default-profiles` of robot.toml apply.
 
 #### Scenario: Running project with a profile
 
@@ -164,8 +188,8 @@ In a project that uses Robot Framework, the status bar SHALL show a RobotCode wi
 
 #### Scenario: Switching between the files of two modules
 
-- **WHEN** the interpreter of `a` has Robot Framework 7.5 and that of `b` Robot Framework 7.4.2, and the user switches from a Robot file of `a` to one of `b`
-- **THEN** the widget changes from "RF 7.5" to "RF 7.4.2", and its tooltip names the interpreter of `b`
+- **WHEN** the interpreter of `a` has Robot Framework 7.5 and `dev` is selected for `a`, that of `b` has Robot Framework 7.4.2 and `b` has no selection, and the user switches from a Robot file of `a` to one of `b`
+- **THEN** the widget changes from "RF 7.5 · dev" to "RF 7.4.2", and its tooltip names the interpreter of `b` and that the `default-profiles` of robot.toml apply
 
 ### Requirement: States of the status bar widget
 

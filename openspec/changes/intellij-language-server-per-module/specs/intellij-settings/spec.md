@@ -2,7 +2,7 @@
 
 ### Requirement: Content and source roots on the Python path
 
-The "Robot" page SHALL show, after "Python path", the switches "Add content roots to the Python path" and "Add source roots to the Python path", both on by default. With a switch on, the content roots, or the source roots including the test source roots, of a module and of the modules it depends on SHALL go on the Python path, content roots before source roots, each folder once: of the module's language server for its analysis, and of the module whose Python interpreter RobotCode uses for test discovery and runs.
+The "Robot" page SHALL show, after "Python path", the switches "Add content roots to the Python path" and "Add source roots to the Python path", both on by default. With a switch on, the content roots, or the source roots including the test source roots, of a module and of the modules it depends on SHALL go on the Python path, content roots before source roots, each folder once: of the module's language server for its analysis, of its test discovery and of the runs of its configurations.
 
 #### Scenario: Library in a source root
 
@@ -32,7 +32,7 @@ The "Robot" page SHALL show, after "Python path", the switches "Add content root
 #### Scenario: Text of the switches
 
 - **WHEN** the user opens the "Robot" sub-page
-- **THEN** the text of the switches says that they put the roots of a module, and of the modules it depends on, on the Python path of the analysis of that module's files, and the roots of the module whose interpreter RobotCode uses on the Python path of test discovery and runs, like PyCharm's Python run configurations
+- **THEN** the text of the switches says that they put the roots of a module, and of the modules it depends on, on the Python path of that module's analysis, test discovery and runs, like PyCharm's Python run configurations
 
 #### Scenario: Stored only when changed
 
