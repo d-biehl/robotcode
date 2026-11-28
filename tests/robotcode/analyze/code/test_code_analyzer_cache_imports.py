@@ -100,9 +100,9 @@ def test_imports_from_a_removed_python_path_entry_are_reported(tmp_path: Path, r
     second = run(tmp_path)
 
     assert second.problems == {
-        "lib.robot": ["DataError", "KeywordNotFound"],
-        "res.robot": ["DataError", "KeywordNotFound"],
-        "var.robot": ["DataError", "VariableNotFound"],
+        "lib.robot": ["KeywordNotFound", "LibraryNotFound"],
+        "res.robot": ["KeywordNotFound", "ResourceNotFound"],
+        "var.robot": ["VariableNotFound", "VariablesNotFound"],
     }
     assert second.restored == []
 
@@ -142,7 +142,7 @@ def test_an_import_path_with_a_changed_environment_variable_is_followed(
     monkeypatch.setenv("RESDIR", "nowhere")
     second = run(tmp_path)
 
-    assert second.problems == {"suite.robot": ["DataError", "KeywordNotFound"]}
+    assert second.problems == {"suite.robot": ["KeywordNotFound", "ResourceNotFound"]}
     assert second.restored == []
 
 

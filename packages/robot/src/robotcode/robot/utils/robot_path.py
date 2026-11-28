@@ -4,7 +4,14 @@ import sys
 from os import PathLike
 from typing import List, Optional, Union
 
+from robot.errors import DataError
+
 _PathLike = Union[str, "PathLike[str]"]
+
+
+class ImportNotFoundError(DataError):
+    """The file of a `Library`, `Resource` or `Variables` import does not exist."""
+
 
 # Cache of sys.path entries that are valid directories.
 # Populated lazily on first use; call invalidate_sys_path_cache()
@@ -29,8 +36,6 @@ def find_file_ex(
     basedir: _PathLike = ".",
     file_type: Optional[str] = None,
 ) -> str:
-    from robot.errors import DataError
-
     ret = _find_absolute_path(path) if os.path.isabs(path) else _find_relative_path(path, basedir)
     if ret:
         return ret
@@ -47,7 +52,7 @@ def find_file_ex(
         else default
     )
 
-    raise DataError("%s '%s' does not exist." % (file_type, path))
+    raise ImportNotFoundError("%s '%s' does not exist." % (file_type, path))
 
 
 def find_file(

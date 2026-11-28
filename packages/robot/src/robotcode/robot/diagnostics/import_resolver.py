@@ -26,6 +26,7 @@ from robotcode.core.utils.logging import LoggingDescriptor
 from robotcode.core.utils.path import file_id, same_file_id
 
 from ..utils import RF_VERSION
+from ..utils.robot_path import ImportNotFoundError
 from .entities import (
     Import,
     LibraryEntry,
@@ -58,6 +59,30 @@ def _dependency_key(kind: str, meta: Optional[Any], import_name: str) -> str:
 
 class _NameSpaceError(Exception):
     pass
+
+
+_ROBOTCODE_CODES = frozenset(value for name, value in vars(Error).items() if name.isupper() and isinstance(value, str))
+
+_NOT_FOUND_CODES = {
+    LibraryImport: Error.LIBRARY_NOT_FOUND,
+    ResourceImport: Error.RESOURCE_NOT_FOUND,
+    VariablesImport: Error.VARIABLES_NOT_FOUND,
+}
+
+_IMPORT_FAILED_CODES = {
+    LibraryImport: Error.LIBRARY_IMPORT_FAILED,
+    ResourceImport: Error.RESOURCE_IMPORT_FAILED,
+    VariablesImport: Error.VARIABLES_IMPORT_FAILED,
+}
+
+
+def _failed_import_code(imp: Import, code: str, not_found: bool = False) -> str:
+    """The code of a failed import whose error has `code`: an exception's class name or one of RobotCode's codes."""
+    if not_found:
+        return _NOT_FOUND_CODES.get(type(imp), code)
+    if code in _ROBOTCODE_CODES:
+        return code
+    return _IMPORT_FAILED_CODES.get(type(imp), code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +371,7 @@ class ImportResolver:
                     message=str(e),
                     severity=DiagnosticSeverity.ERROR,
                     source=DIAGNOSTICS_SOURCE_NAME,
-                    code=type(e).__qualname__,
+                    code=_failed_import_code(imp, type(e).__qualname__, isinstance(e, ImportNotFoundError)),
                 )
             elif parent_import is not None:
                 self._append_diagnostics(
@@ -784,7 +809,7 @@ class ImportResolver:
                     message=err.message,
                     severity=DiagnosticSeverity.ERROR,
                     source=DIAGNOSTICS_SOURCE_NAME,
-                    code=err.type_name,
+                    code=_failed_import_code(imp, err.type_name),
                 )
         elif entry.library_doc.errors is not None:
             for err in entry.library_doc.errors:
@@ -793,7 +818,7 @@ class ImportResolver:
                     message=err.message,
                     severity=DiagnosticSeverity.ERROR,
                     source=DIAGNOSTICS_SOURCE_NAME,
-                    code=err.type_name,
+                    code=_failed_import_code(imp, err.type_name),
                 )
 
         if entry.library_doc.loaded_without_arguments:

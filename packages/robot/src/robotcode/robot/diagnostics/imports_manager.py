@@ -58,7 +58,7 @@ from robotcode.core.utils.path import (
 from ..__version__ import __version__
 from ..language_definitions import ROBOT_LANGUAGE_IDS
 from ..utils import RF_VERSION
-from ..utils.robot_path import find_file_ex
+from ..utils.robot_path import ImportNotFoundError, find_file_ex
 from ..utils.stubs import Languages
 from ..utils.variables import contains_variable, environment_value_hash
 from .data_cache import CACHE_DIR_NAME, CacheSection, build_cache_dir
@@ -1223,7 +1223,11 @@ class ImportsManager:
                                 Range.zero(),
                                 f"Error in command line variable file '{name}({', '.join(args)})': {e}",
                                 DiagnosticSeverity.ERROR,
-                                type(e).__name__,
+                                (
+                                    DiagnosticError.VARIABLES_NOT_FOUND
+                                    if isinstance(e, ImportNotFoundError)
+                                    else type(e).__name__
+                                ),
                             )
                         )
                     except (SystemExit, KeyboardInterrupt):

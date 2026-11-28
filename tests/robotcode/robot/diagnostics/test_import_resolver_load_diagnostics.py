@@ -112,7 +112,7 @@ class TestLoadedWithoutArguments:
 
         diagnostics = [d for d in resolved.diagnostics if d.range == imp.range]
         assert [(d.code, d.severity) for d in diagnostics] == [
-            ("DataError", DiagnosticSeverity.ERROR),
+            (DiagnosticError.LIBRARY_IMPORT_FAILED, DiagnosticSeverity.ERROR),
             (DiagnosticError.LIBRARY_LOADED_WITHOUT_ARGUMENTS, DiagnosticSeverity.INFORMATION),
         ]
         assert diagnostics[1].message == (

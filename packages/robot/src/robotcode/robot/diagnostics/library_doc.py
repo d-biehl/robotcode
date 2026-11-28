@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import MISSING, dataclass, field, fields
 from enum import Enum
 from pathlib import Path
+from types import ModuleType
 from typing import (
     AbstractSet,
     Any,
@@ -107,6 +108,7 @@ from ..utils.markdown_docs import (
 from ..utils.markdownformatter import MarkDownFormatter, NameLinker
 from ..utils.match import normalize, normalize_namespace
 from ..utils.robot_patching import patch_variable_not_found
+from ..utils.robot_path import ImportNotFoundError
 from ..utils.variables import contains_variable, replace_curdir_in_variable_values, search_variable
 from .entities import (
     ArgumentDefinition,
@@ -120,6 +122,7 @@ from .entities import (
     VariableDefinition,
     VariablesImport,
 )
+from .errors import Error as DiagnosticError
 
 if RF_VERSION < (7, 0):
     from robot.running.handlers import _PythonHandler, _PythonInitHandler  # pyright: ignore[reportMissingImports]
@@ -2693,6 +2696,50 @@ class IgnoreEasterEggLibraryWarning(Exception):  # noqa: N818
     pass
 
 
+def _find_import_file(name: str, base_dir: str, file_type: str) -> str:
+    try:
+        return cast(str, robot_find_file(name, base_dir or ".", file_type))
+    except DataError as e:
+        raise ImportNotFoundError(str(e)) from e
+
+
+def _mark_not_found(error: Error, exception: BaseException, import_name: str, code: str) -> Error:
+    """Give `error` the code `code` when the import's file, or the module imported by name, was not found.
+
+    `ImportNotFoundError` comes from the lookup of a variable file; a library's file is looked up before the
+    load. Robot Framework's `Importer` raises its `DataError` while handling the original exception, so that
+    exception is the first link of the `__context__` chain that isn't a `DataError`. A missing module of
+    another name is a dependency of the imported file and keeps the error as it is. For `module.Name`, the
+    `Importer` takes `Name` from the module with `getattr`, so a name the module doesn't contain is an
+    `AttributeError` on that module.
+    """
+    cause: Optional[BaseException] = exception
+    seen: Set[int] = set()
+    while isinstance(cause, DataError) and id(cause) not in seen:
+        seen.add(id(cause))
+        cause = cause.__context__
+    module_name, _, member_name = import_name.rpartition(".")
+    if (
+        isinstance(exception, ImportNotFoundError)
+        or (
+            isinstance(cause, ModuleNotFoundError)
+            and cause.name is not None
+            and (import_name == cause.name or import_name.startswith(cause.name + "."))
+        )
+        or (
+            isinstance(cause, AttributeError)
+            and isinstance(cause.obj, ModuleType)
+            and cause.obj.__name__ == module_name
+            and cause.name == member_name
+        )
+    ):
+        error.type_name = code
+        # the import's name is wrong, not the file of the module the error would otherwise point to
+        error.source = None
+        error.line_no = None
+    return error
+
+
 def _find_library_internal(
     name: str,
     working_dir: str = ".",
@@ -2717,7 +2764,7 @@ def _find_library_internal(
         result = name
 
     if is_library_by_path(result):
-        result = robot_find_file(result, base_dir or ".", "Library")
+        result = _find_import_file(result, base_dir, "Library")
 
     return (result, robot_variables)
 
@@ -2853,20 +2900,25 @@ def get_library_doc(
                 ),
                 module_spec=module_spec,
                 errors=[
-                    error_from_exception(
+                    _mark_not_found(
+                        error_from_exception(
+                            e,
+                            (
+                                source or module_spec.origin
+                                if module_spec is not None and module_spec.origin
+                                else import_name
+                                if is_library_by_path(import_name)
+                                else None
+                            ),
+                            (
+                                1
+                                if source is not None or (module_spec is not None and module_spec.origin is not None)
+                                else None
+                            ),
+                        ),
                         e,
-                        (
-                            source or module_spec.origin
-                            if module_spec is not None and module_spec.origin
-                            else import_name
-                            if is_library_by_path(import_name)
-                            else None
-                        ),
-                        (
-                            1
-                            if source is not None or (module_spec is not None and module_spec.origin is not None)
-                            else None
-                        ),
+                        import_name,
+                        DiagnosticError.LIBRARY_NOT_FOUND,
                     )
                 ],
                 python_path=sys.path,
@@ -2907,13 +2959,9 @@ def get_library_doc(
             raise
         except BaseException as e:
             lib = None
-            errors.append(
-                error_from_exception(
-                    e,
-                    source or module_spec.origin if module_spec is not None else None,
-                    1 if source is not None or (module_spec is not None and module_spec.origin is not None) else None,
-                )
-            )
+            # no default source: only a traceback makes it an error inside the library's file, wrong
+            # arguments or a `DataError` from `__init__` are errors of the import, by name and by path alike
+            errors.append(error_from_exception(e, None, None))
 
             if args:
                 try:
@@ -3281,7 +3329,7 @@ def _find_variables_internal(
     result = name
 
     if is_variables_by_path(result):
-        result = robot_find_file(result, base_dir or ".", "Variables")
+        result = _find_import_file(result, base_dir, "Variables")
 
     return result
 
@@ -3550,16 +3598,23 @@ def get_variables_doc(
             source=source or module_spec.origin if module_spec is not None else import_name,
             module_spec=module_spec,
             errors=[
-                error_from_exception(
-                    e,
-                    (
-                        source or module_spec.origin
-                        if module_spec is not None and module_spec.origin
-                        else import_name
-                        if is_variables_by_path(import_name)
-                        else None
+                _mark_not_found(
+                    error_from_exception(
+                        e,
+                        (
+                            source or module_spec.origin
+                            if module_spec is not None and module_spec.origin
+                            else import_name
+                            if is_variables_by_path(import_name)
+                            else None
+                        ),
+                        1
+                        if source is not None or (module_spec is not None and module_spec.origin is not None)
+                        else None,
                     ),
-                    1 if source is not None or (module_spec is not None and module_spec.origin is not None) else None,
+                    e,
+                    import_name,
+                    DiagnosticError.VARIABLES_NOT_FOUND,
                 )
             ],
             python_path=sys.path,
@@ -3583,7 +3638,7 @@ def find_file(
         except DataError as error:
             raise DataError(f"Replacing variables from setting '{file_type}' failed: {error}")
 
-    return cast(str, robot_find_file(name, base_dir or ".", file_type))
+    return _find_import_file(name, base_dir, file_type)
 
 
 class CompleteResultKind(Enum):
