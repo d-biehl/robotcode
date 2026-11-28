@@ -661,7 +661,7 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
             except ValueError:
                 pass
 
-        base_url = f"http://localhost:{self.parent.http_server.port}"
+        base_url = self.parent.http_server.base_url
         params = urllib.parse.urlencode(
             {
                 "name": target.name,
@@ -682,6 +682,6 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
         if folder:
             path = real_uri.to_path().relative_to(folder.uri.to_path())
 
-            return f"http://localhost:{self.parent.http_server.port}/{path.as_posix()}"
+            return f"{self.parent.http_server.base_url}/{path.as_posix()}"
 
         return None

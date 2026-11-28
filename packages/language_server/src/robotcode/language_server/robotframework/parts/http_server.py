@@ -1,6 +1,8 @@
 import contextlib
+import html
 import io
 import multiprocessing as mp
+import secrets
 import socket
 import threading
 import traceback
@@ -10,17 +12,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import PathLike
 from string import Template
 from threading import Thread
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union, cast
 from urllib.parse import parse_qs, urlparse
 
 from robotcode.core.utils.logging import LoggingDescriptor
 from robotcode.core.utils.net import find_free_port
-from robotcode.robot.diagnostics.library_doc import (
-    LibraryDoc,
-    get_library_doc,
-    get_robot_library_html_doc_str,
-)
-from robotcode.robot.utils.markdown_docs import anchor_link_resolver
+from robotcode.robot.diagnostics.library_doc import get_robot_library_html_doc_str
 
 from ..configuration import DocumentationServerConfig
 from .protocol_part import RobotLanguageServerProtocolPart
@@ -51,40 +48,6 @@ ${stacktrace}
 """
 )
 
-MARKDOWN_TEMPLATE = Template(
-    """\
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8"/>
-  <title>${name}</title>
-</head>
-<body>
-  <template type="markdown" id="markdown-content">${content}</template>
-  <div id="content"></div>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-  <script>
-    document.getElementById('content').innerHTML =
-      marked.parse(document.getElementById('markdown-content').content.textContent, {gfm: true});
-  </script>
-</body>
-</html>
-"""
-)
-
-
-def library_doc_to_markdown_content(libdoc: LibraryDoc) -> str:
-    """The Markdown the documentation view renders for a library.
-
-    The page shows the whole library, so references to keywords and sections
-    in Markdown documentation become links to their headings.
-    """
-    tt = str.maketrans({"<": "&lt;", ">": "&gt;"})
-    markdown = libdoc.to_markdown(
-        add_signature=False, only_doc=False, header_level=0, link_resolver=anchor_link_resolver
-    )
-    return markdown.translate(tt)
-
 
 class LibDocRequestHandler(SimpleHTTPRequestHandler):
     _logger = LoggingDescriptor()
@@ -103,45 +66,53 @@ class LibDocRequestHandler(SimpleHTTPRequestHandler):
         )
         return None
 
+    def end_headers(self) -> None:
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
+    def _has_token(self) -> bool:
+        segments = urlparse(self.path).path.split("/", 2)
+        token = cast("DualStackServer", self.server).token
+        return len(segments) > 1 and secrets.compare_digest(segments[1].encode(), token.encode())
+
+    def translate_path(self, path: str) -> str:
+        # drops the token, the first segment, which do_GET and do_HEAD have checked
+        return super().translate_path("/" + path.lstrip("/").partition("/")[2])
+
+    def do_HEAD(self) -> None:
+        if not self._has_token():
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+
+        super().do_HEAD()
+
     def do_GET(self) -> None:
+        if not self._has_token():
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+
         query = parse_qs(urlparse(self.path).query)
         name = n[0] if (n := query.get("name", [])) else None
         args = n[0] if (n := query.get("args", [])) else None
         basedir = n[0] if (n := query.get("basedir", [])) else None
-        type_ = n[0] if (n := query.get("type", [])) else None
         theme = n[0] if (n := query.get("theme", [])) else None
 
         if name:
             try:
-                if type_ in ["md", "markdown"]:
-                    libdoc = get_library_doc(
+                with ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn")) as executor:
+                    result = executor.submit(
+                        get_robot_library_html_doc_str,
                         name,
-                        tuple(args.split("::") if args else ()),
+                        args,
                         base_dir=basedir if basedir else ".",
-                    )
-
-                    data = MARKDOWN_TEMPLATE.substitute(content=library_doc_to_markdown_content(libdoc), name=name)
+                        theme=theme,
+                    ).result(600)
 
                     self.send_response(200)
                     self.send_header("Content-type", "text/html")
                     self.end_headers()
 
-                    self.wfile.write(bytes(data, "utf-8"))
-                else:
-                    with ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn")) as executor:
-                        result = executor.submit(
-                            get_robot_library_html_doc_str,
-                            name,
-                            args,
-                            base_dir=basedir if basedir else ".",
-                            theme=theme,
-                        ).result(600)
-
-                        self.send_response(200)
-                        self.send_header("Content-type", "text/html")
-                        self.end_headers()
-
-                        self.wfile.write(bytes(result, "utf-8"))
+                    self.wfile.write(bytes(result, "utf-8"))
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException as e:
@@ -152,9 +123,9 @@ class LibDocRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(
                     bytes(
                         HTML_ERROR_TEMPLATE.substitute(
-                            type=type(e).__qualname__,
-                            message=str(e),
-                            stacktrace="".join(traceback.format_exc()),
+                            type=html.escape(type(e).__qualname__),
+                            message=html.escape(str(e)),
+                            stacktrace=html.escape(traceback.format_exc()),
                         ),
                         "utf-8",
                     )
@@ -165,6 +136,10 @@ class LibDocRequestHandler(SimpleHTTPRequestHandler):
 
 
 class DualStackServer(ThreadingHTTPServer):
+    def __init__(self, server_address: tuple[str, int], token: str) -> None:
+        self.token = token
+        super().__init__(server_address, LibDocRequestHandler)
+
     def server_bind(self) -> None:
         # suppress exception when protocol is IPv4
         with contextlib.suppress(Exception):
@@ -185,6 +160,7 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
         self._documentation_server_lock = threading.RLock()
         self._documentation_server_started = threading.Event()
         self._port: Optional[int] = None
+        self._token = secrets.token_urlsafe(32)
         self._config: Optional[DocumentationServerConfig] = None
 
     @property
@@ -201,6 +177,10 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
                 raise RuntimeError("Documentation server not started")
 
         return self._port
+
+    @property
+    def base_url(self) -> str:
+        return f"http://localhost:{self.port}/{self._token}"
 
     def _server_initialized(self, sender: Any) -> None:
         if not self.config.start_on_demand:
@@ -220,7 +200,7 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
     def _run_server(self) -> None:
         self._port = find_free_port(self.config.start_port, self.config.end_port)
         self._logger.debug(lambda: f"Start documentation server on port {self._port}")
-        with DualStackServer(("127.0.0.1", self._port), LibDocRequestHandler) as server:
+        with DualStackServer(("127.0.0.1", self._port), self._token) as server:
             self._documentation_server = server
             try:
                 self._documentation_server_started.set()

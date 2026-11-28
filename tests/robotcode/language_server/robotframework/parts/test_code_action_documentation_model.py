@@ -219,6 +219,9 @@ def analyzer_namespace_factory(
     return factory
 
 
+_BASE_URL = "http://localhost:12345/the-session-token"
+
+
 @pytest.fixture
 def code_action_part_factory(
     mocker: MockerFixture,
@@ -233,10 +236,10 @@ def code_action_part_factory(
             self._parent_mock = mocker.MagicMock()
             self._parent_mock.documents_cache.get_namespace.side_effect = lambda doc: doc.__test_namespace__
             self._parent_mock.documents_cache.get_model.side_effect = lambda doc, *args, **kwargs: doc.__test_ast__
-            # `build_url` reads `parent.http_server.port` and
+            # `build_url` reads `parent.http_server.base_url` and
             # `parent.workspace.get_workspace_folder(...)`. Wire both
             # to fixed values so URLs are stable across runs.
-            self._parent_mock.http_server.port = 12345
+            self._parent_mock.http_server.base_url = _BASE_URL
             self._parent_mock.workspace.get_workspace_folder.return_value = None
 
         @property
@@ -895,10 +898,23 @@ def test_url_basedir_of_a_nested_import_inside_the_workspace_folder(
 
     url = part.build_url(target, document)
 
+    assert url.startswith(f"{_BASE_URL}/?")
     query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
     assert Path(query["basedir"][0]) == Path("sub")
     assert query["name"] == ["deeper/nested.resource"]
     assert url.endswith("#Nested Keyword")
+
+
+def test_url_of_an_output_file_inside_the_workspace_folder(
+    tmp_path: Path,
+    code_action_part_factory: Callable[..., RobotCodeActionDocumentationProtocolPart],
+) -> None:
+    part = code_action_part_factory()
+    cast(Any, part.parent).workspace.get_workspace_folder.return_value = WorkspaceFolder("ws", Uri.from_path(tmp_path))
+
+    url = part._convert_uri(str(Uri.from_path(tmp_path / "results" / "log.html")))
+
+    assert url == f"{_BASE_URL}/results/log.html"
 
 
 # --------------------------------------------------------------------------
