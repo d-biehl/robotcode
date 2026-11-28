@@ -24,12 +24,23 @@ When reporting, please include:
 
 * **Component**: Affected component (Language Server, Debug Adapter, CLI, VS Code extension, JetBrains plugin, specific PyPI package and version)
 * **Description**: Clear description of the vulnerability and attack vector
-* **Impact**: Potential impact and your severity assessment (CVSS score welcome)
+* **Impact**: Potential impact and your severity assessment with its reasoning (CVSS vector welcome); the maintainers assign the final severity
 * **Reproduction**: Steps to reproduce, proof of concept, or minimal repro project
 * **Environment**: OS, Python/Robot Framework versions, editor/IDE version
 * **Mitigations**: Any known workarounds or temporary fixes
 
 We also accept **supply-chain reports** (malicious dependencies, typosquats, unsafe defaults) affecting RobotCode.
+
+### AI-Assisted Reports
+
+AI tools are welcome for finding vulnerabilities, but the [AI Policy](https://github.com/robotcodedev/robotcode/blob/main/AI_POLICY.md) applies to security reports as well:
+
+* Say in the report that AI tools were used, and for what.
+* Reproduce the issue yourself against the latest release before you report it, and describe what you verified.
+* Report each issue once.
+* Score the issue by how it can realistically be exploited, and explain the score.
+
+Reports that look generated without your own verification may be closed without further analysis.
 
 ## Our Response Commitments
 
@@ -40,7 +51,7 @@ We also accept **supply-chain reports** (malicious dependencies, typosquats, uns
 * **Fix target:** within **90 days** for high/critical issues, next regular release for medium/low severity issues
 
 ### Critical Vulnerability Fast-Track
-For **critical vulnerabilities** (CVSS 9.0+, active exploitation, or RCE):
+For vulnerabilities that we assess as **critical** (CVSS 9.0+, active exploitation, or RCE):
 * **Acknowledgement:** within **24 hours**
 * **Assessment:** within **48 hours**
 * **Emergency release:** within **14 days** when feasible
@@ -157,5 +168,5 @@ By participating in our security research program, you agree to:
 
 **Thank you for helping keep RobotCode and its users secure!**
 
-*Last updated: 2025-08-20*
-*Version: 1.0*
+*Last updated: 2026-11-28*
+*Version: 1.1*
