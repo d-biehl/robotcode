@@ -6,11 +6,16 @@ A failed import is reported with the class name of the exception as its code (#6
 
 ## What Changes
 
-- **A file or module that is not found:** the import is reported with `LibraryNotFound`, `ResourceNotFound` or `VariablesNotFound`. This covers a library or variable file imported by name whose module can't be found (not installed, misspelled), and a library, resource or variable file whose path does not exist.
-- **Every other failure of the import itself:** the import is reported with `LibraryImportFailed`, `ResourceImportFailed` or `VariablesImportFailed`. Examples are wrong library arguments, a variable in the import name that can't be resolved, and a resource file with an invalid extension.
+- **A file or module that is not found:** the import is reported with `LibraryNotFound`, `ResourceNotFound` or `VariablesNotFound`. This covers:
+  - a library or variable file imported by name whose module can't be found (not installed, misspelled);
+  - a name like `mymod.MyLibrary` whose module doesn't contain the class or module after the last dot;
+  - a library, resource or variable file whose path does not exist.
+
+  A variable file from the configuration (`variable-files` in `robot.toml`) that doesn't exist is reported with `VariablesNotFound` too.
+- **Every other failure of the import itself:** the import is reported with `LibraryImportFailed`, `ResourceImportFailed` or `VariablesImportFailed`. Examples are wrong library arguments, whether the library is imported by name or by path, an `__init__` that raises Robot Framework's `DataError` without a traceback, a variable in the import name that can't be resolved, and a resource file with an invalid extension.
 - **Unchanged:**
   - The messages, the severity and the range of these diagnostics.
-  - `ImportContainsErrors` for errors inside the imported file. That covers a missing dependency of a library, an exception or a syntax error while it is imported, a failing `__init__`, an unreachable Remote server and errors in a variable file.
+  - `ImportContainsErrors` for errors inside the imported file. That covers a missing dependency of a library, an exception or a syntax error while it is imported, an exception with a traceback from `__init__`, an unreachable Remote server and errors in a variable file.
   - The codes RobotCode already has for imports (`LibraryTimeoutError`, `LibraryExitError`, `ImportRequiresValue`, `CircularImport`, `ResourceEmpty`, …), and the `VariableNotFound` that a variable in the import name gets on its own.
   - Errors of the default libraries.
 - **Not breaking:** a modifier or filter that names `DataError` no longer matches these import failures. Decided by the maintainer.

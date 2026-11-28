@@ -6,11 +6,27 @@ Defines the codes of the diagnostics RobotCode reports for `Library`, `Resource`
 
 ### Requirement: An import whose file or module is not found
 
-A `Library`, `Resource` or `Variables` import whose file does not exist, or whose module can't be found when it is imported by name, SHALL be reported at the import with the code `LibraryNotFound`, `ResourceNotFound` or `VariablesNotFound`, with the severity error and the message as before.
+A `Library`, `Resource` or `Variables` import whose file does not exist, whose module can't be found when it is imported by name, or whose name ends in a class or module that the module before the last dot doesn't contain, SHALL be reported at the import with the code `LibraryNotFound`, `ResourceNotFound` or `VariablesNotFound`, with the severity error and the message as before.
 
 #### Scenario: Library that is not installed
 - **WHEN** a suite has `Library    NoSuchLibrary` and no module of that name can be imported
 - **THEN** the import is reported with the code `LibraryNotFound` and a message that starts with `Importing library 'NoSuchLibrary' failed: ModuleNotFoundError`
+
+#### Scenario: Class that the module doesn't contain
+- **WHEN** a suite has `Library    mymod.MyLibary` and the module `mymod` on the Python path contains only the class `MyLibrary`
+- **THEN** the import is reported with the code `LibraryNotFound` and the message `Importing library 'mymod.MyLibary' failed: Module 'mymod' does not contain 'MyLibary'.`, not with `ImportContainsErrors`
+
+#### Scenario: Name below a module that is not a package
+- **WHEN** a suite has `Library    flatmod.sub.Thing` and `Variables    flatmod.sub.Thing`, and `flatmod` on the Python path is a module, not a package
+- **THEN** the imports are reported with the codes `LibraryNotFound` and `VariablesNotFound`, not with `ImportContainsErrors`
+
+#### Scenario: Variable file imported by a module name that doesn't exist
+- **WHEN** a suite has `Variables    no_such_variables_module` and no module of that name can be imported
+- **THEN** the import is reported with the code `VariablesNotFound`
+
+#### Scenario: Path with a variable
+- **WHEN** a suite has `Library    ${CURDIR}/lib/NoFile.py` and `Variables    ${CURDIR}/vars/missing.py`, and neither file exists
+- **THEN** the imports are reported with the codes `LibraryNotFound` and `VariablesNotFound`
 
 #### Scenario: Library file that does not exist
 - **WHEN** a suite has `Library    ./lib/NoFile.py` and the file does not exist
@@ -31,6 +47,14 @@ Any other failure of a `Library`, `Resource` or `Variables` import that is not a
 #### Scenario: Wrong library arguments
 - **WHEN** a suite has `Library    ./lib/ArgLib.py    1` and the class `ArgLib` takes no arguments
 - **THEN** the import is reported with the code `LibraryImportFailed` and the message `Library 'ArgLib' expected 0 arguments, got 1.`, and the information `LibraryLoadedWithoutArguments` is reported as before
+
+#### Scenario: Wrong arguments for a library imported by name
+- **WHEN** a suite has `Library    ArgLib    1`, `ArgLib.py` is on the Python path and the class `ArgLib` takes no arguments
+- **THEN** the import is reported with the code `LibraryImportFailed`, as for the import by path
+
+#### Scenario: `__init__` that raises Robot Framework's DataError
+- **WHEN** a suite has `Library    InitDataErrorLib` and `Library    ./lib/InitDataErrorLib.py`, and the `__init__` of the class raises `robot.errors.DataError("config missing")`
+- **THEN** both imports are reported with the code `LibraryImportFailed` and a message that ends with `failed: config missing`
 
 #### Scenario: Variable in the import name that can't be resolved
 - **WHEN** a suite has `Resource    ${NOPE}/x.resource` and `${NOPE}` is not defined
@@ -55,6 +79,22 @@ An error inside the imported library or variable file SHALL still be reported wi
 #### Scenario: Library that raises while it is imported
 - **WHEN** a suite imports `./lib/RaisingLib.py`, which raises `RuntimeError` at import
 - **THEN** the import is reported with the code `ImportContainsErrors`
+
+#### Scenario: Library that raises AttributeError while it is imported
+- **WHEN** a suite imports `./lib/AttrErrLib.py`, which runs `None.foo` at import
+- **THEN** the import is reported with the code `ImportContainsErrors`
+
+#### Scenario: `__init__` that raises an exception
+- **WHEN** a suite imports `./lib/InitFailLib.py`, whose class raises `ValueError` in `__init__`
+- **THEN** the import is reported with the code `ImportContainsErrors`
+
+### Requirement: A variable file of the configuration that doesn't exist
+
+A variable file given in the configuration, such as `variable-files` in `robot.toml`, that doesn't exist SHALL be reported with the code `VariablesNotFound`, with the severity error and the message as before.
+
+#### Scenario: Missing variable file in robot.toml
+- **WHEN** `robot.toml` has `variable-files = ["missing_vars.py"]` and the file doesn't exist
+- **THEN** the analysis reports the code `VariablesNotFound` and a message that ends with `Variable file 'missing_vars.py' does not exist.`
 
 ### Requirement: The same codes everywhere
 
