@@ -1,14 +1,10 @@
 # Spec Delta
 
-## Purpose
-
-Defines which Python interpreter the IntelliJ plugin uses for RobotCode, which interpreters it accepts, how and when it checks them, and what it tells the user about an interpreter it cannot use.
-
 ## ADDED Requirements
 
 ### Requirement: WSL interpreters are checked inside their distribution
 
-When the interpreter RobotCode uses is a WSL interpreter of PyCharm on Windows, the plugin SHALL check it by running it inside its WSL distribution, never as a process on the Windows side, with the same minimum versions, time limit and handling of a failed check as for a local interpreter.
+When the interpreter a module uses is a WSL interpreter of PyCharm on Windows, the plugin SHALL check it by running it inside its WSL distribution, never as a process on the Windows side, with the same minimum versions, time limit and handling of a failed check as for a local interpreter.
 
 #### Scenario: Usable WSL interpreter
 
@@ -22,7 +18,7 @@ When the interpreter RobotCode uses is a WSL interpreter of PyCharm on Windows, 
 
 ### Requirement: What is verified before a WSL interpreter runs
 
-Before it runs a WSL interpreter, the plugin SHALL verify that the interpreter's distribution is installed and that the project folder can be reached from it. The check SHALL also verify that RobotCode's bundled files can be reached from inside the distribution.
+Before it runs a WSL interpreter, the plugin SHALL verify that the interpreter's distribution is installed. The check SHALL also verify that RobotCode's bundled files can be reached from inside the distribution.
 
 #### Scenario: Distribution no longer installed
 
@@ -34,23 +30,27 @@ Before it runs a WSL interpreter, the plugin SHALL verify that the interpreter's
 - **WHEN** the distribution does not mount the Windows drives, so that the plugin's folder is not visible inside it
 - **THEN** the banner says that RobotCode cannot reach its bundled files from the distribution and that WSL must mount the Windows drives
 
-#### Scenario: Project in another distribution
+### Requirement: A module's folder must be reachable from its WSL distribution
 
-- **WHEN** the project lies in the distribution "Debian" and its interpreter in the distribution "Ubuntu"
-- **THEN** the banner says that the project folder cannot be reached from the interpreter's distribution, and the interpreter is not started
+For a module with a WSL interpreter, the plugin SHALL verify, without running a process, that the module's folder can be reached from the interpreter's distribution. A module whose folder cannot be reached SHALL get no language server and no discovery; the other modules with the same interpreter SHALL keep theirs.
 
-### Requirement: Every robotcode process of a WSL project runs inside the distribution
+#### Scenario: Module in another distribution
 
-For a project whose interpreter is a WSL interpreter, every robotcode process the plugin starts for the project, other than Run and Debug, SHALL run inside the interpreter's distribution, as the distribution's default user, with the bundled robotcode from the plugin's folder and the project folder as working directory. Environment variables of the IDE's Windows environment SHALL NOT be passed on to these processes, and output of the distribution's shell startup files SHALL NOT reach them.
+- **WHEN** the modules `a` and `b` use the same WSL interpreter of the distribution "Ubuntu", `a` lies in "Ubuntu" and `b` in the distribution "Debian"
+- **THEN** the banner on the Robot files of `b` says that the folder of the module `b` cannot be reached from the interpreter's distribution, no robotcode process starts for `b`, and `a` gets its language server and its run markers
+
+### Requirement: Every robotcode process of a module with a WSL interpreter runs inside the distribution
+
+For a module whose interpreter is a WSL interpreter, every robotcode process the plugin starts for the module, other than Run and Debug, SHALL run inside the interpreter's distribution, as the distribution's default user, with the bundled robotcode from the plugin's folder and the module's folder as working directory. Environment variables of the IDE's Windows environment SHALL NOT be passed on to these processes, and output of the distribution's shell startup files SHALL NOT reach them.
 
 #### Scenario: No robotcode process on Windows
 
-- **WHEN** a project with a WSL interpreter is opened and the language server and discovery have started
+- **WHEN** a project whose one module has a WSL interpreter is opened and the language server and discovery have started
 - **THEN** the language server and discovery processes run inside the distribution, and no robotcode process runs on the Windows side
 
 #### Scenario: Configuration in the distribution's home folder
 
-- **WHEN** the user's `~/.config/robotcode/robot.toml` inside the distribution sets `default-profiles` to a profile that sets a variable, and a suite of the project uses that variable
+- **WHEN** the user's `~/.config/robotcode/robot.toml` inside the distribution sets `default-profiles` to a profile that sets a variable, and a suite of the module uses that variable
 - **THEN** the language server reports no error for the variable
 
 #### Scenario: Shell startup file that prints
@@ -58,29 +58,20 @@ For a project whose interpreter is a WSL interpreter, every robotcode process th
 - **WHEN** the user's shell startup files inside the distribution print a line
 - **THEN** the language server and discovery still start and work
 
-### Requirement: Runs with a WSL interpreter are not supported yet
-
-When a Robot Framework run configuration is started with Run or Debug and the interpreter it uses is a WSL interpreter, the plugin SHALL NOT start a process and SHALL show the IDE's run error, which says that Robot Framework runs with WSL and other remote interpreters are not supported yet. It SHALL NOT log an IDE error.
-
-#### Scenario: Gutter run in a WSL project
-
-- **WHEN** the user runs a test from the gutter, with Run and with Debug, in a project whose interpreter is a WSL interpreter
-- **THEN** both show "Error running" with the message that such runs are not supported yet, no robot process starts on either side, and idea.log gets no SEVERE entry
-
 ### Requirement: WSL problems are results of their own
 
-The check SHALL also tell these results apart, and both the banner on Robot files and the error of a run SHALL name the one that applies together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer": the WSL distribution of a WSL interpreter is not installed; RobotCode's bundled files cannot be reached from inside the WSL distribution; the project folder cannot be reached from the WSL distribution of the interpreter.
+The check SHALL also tell these results apart, and both the banner on Robot files and the error of the profile list SHALL name the one that applies together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer": the WSL distribution of a WSL interpreter is not installed; RobotCode's bundled files cannot be reached from inside the WSL distribution; a module's folder cannot be reached from the WSL distribution of its interpreter.
 
-#### Scenario: Run with an uninstalled distribution
+#### Scenario: Profile list with an uninstalled distribution
 
-- **WHEN** the project's WSL interpreter belongs to a distribution that is not installed, and the user starts a run
-- **THEN** the error of the run says that the interpreter's WSL distribution is not installed
+- **WHEN** the project's WSL interpreter belongs to a distribution that is not installed, and the user chooses Tools | RobotCode | Select Configuration Profiles...
+- **THEN** the error says that the interpreter's WSL distribution is not installed and names the requirement
 
 ## MODIFIED Requirements
 
 ### Requirement: Remote interpreters are a result of their own
 
-The check SHALL also tell apart, as a result of its own, that the interpreter is a remote one other than a WSL interpreter, such as Docker or SSH, which RobotCode does not support yet; both the banner on Robot files and the error of a run SHALL name it together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer".
+The check SHALL also tell apart, as a result of its own, that the interpreter is a remote one other than a WSL interpreter, such as Docker or SSH, which RobotCode does not support yet; both the banner on Robot files and the error of a run SHALL name it together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer". PyCharm without a Pro subscription does not count remote interpreters as Python interpreters, so there the result SHALL be that no interpreter is configured.
 
 #### Scenario: Run with an SSH interpreter
 

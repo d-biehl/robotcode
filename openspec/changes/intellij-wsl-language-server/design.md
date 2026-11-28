@@ -2,16 +2,15 @@
 
 ## Context
 
-See proposal.md for the motivation. The current state that shapes the approach, checked on 2026-10-03 against the code on main, PyCharm 2026.1 (PY-261.22158.340, javap and decompiled classes from the Gradle cache) and LSP4IJ 0.21.0 (decompiled jar of the sandbox):
-
-**Builds on planned changes.** `intellij-language-server-connection` and `intellij-environment-check` are planned, not implemented. This design relies on their planned designs:
-- the connection: the provider builds its command line only in `start()`, listens on `127.0.0.1`, waits for the connection with a liveness check and a 60-second limit, gives the server two seconds after the exit notification before it ends the process, and forwards stdout from LSP4IJ's pipe to the log handlers;
-- the environment check: a project service holds one state per interpreter, identified by kind, SDK name and home path; it classifies the SDK before it probes, with the WSL kind planned before the generic remote kind; one probe process runs a snippet that prints the Python and Robot Framework versions as one JSON line, with a 30-second limit; `buildRobotCodeCommandLine` reads the state and throws `CantRunException`; bundled paths come from the plugin descriptor; the run path waits for a missing result.
-- The planned profile and extra-argument changes move the robotcode arguments into one pure function, which `buildRobotCodeCommandLine` prefixes with `<python> -u -X utf8 <bundled robotcode>`. This change replaces only that prefix.
+See proposal.md for the motivation. The current state that shapes the approach, checked on 2026-10-03 against PyCharm 2026.1 (PY-261.22158.340, javap and decompiled classes from the Gradle cache), which the plugin still builds against, and on 2026-11-28 against the code on main, where each module has its own language server, and against the LSP4IJ 0.30.1 sources:
 
 **Plugin code on main:**
-- Every robotcode process is a local `GeneralCommandLine(sdk.homePath, "-u", "-X", "utf8", <bundled robotcode>, …)` with the project folder as working directory (`RobotCodeHelpers.kt`, `buildRobotCodeCommandLine`). The check requires `sdk.homePath` to exist as a local regular file.
-- `RobotCodeLanguageServer` starts `language-server --socket <port>` and reads the socket's streams.
+- Each module is a Robot Framework project of its own: it has its own language server instance (LSP4IJ's per-folder instances through `RobotCodeModuleWorkspaceFolderStrategy`, one `RobotCodeLanguageServer(project, module)` each), its own discovery and its own profile list. A file outside every module is served by the one module whose SDK or libraries hold it, or else by the only module of the project.
+- `buildRobotCodeCommandLine(…, module)` builds every robotcode process of a module as a local `GeneralCommandLine(<interpreter home path>, "-u", "-X", "utf8", <bundled robotcode>, <robotcode arguments>)` with the module's folder, its first content root, as working directory; `robotCodeArguments` is the pure function of the robotcode arguments. The builder throws `CantRunException` with the module's text when the module's interpreter is not usable.
+- `RobotCodeEnvironment` keeps one check per interpreter, identified by kind (`NONE`, `LOCAL`, `REMOTE`), SDK name and home path, which the modules with the same interpreter share. `classifyInterpreter` gives the results that need no process, such as "remote, not supported yet" for the `REMOTE` kind or a local path that does not exist; otherwise one probe process runs a snippet that prints the Python and Robot Framework versions as one JSON line, with a 30-second limit. The banner, the builder and the client features (`isServedByItsModule`) read the state of the module's interpreter; the texts name the module in a project with several modules.
+- The connection provider listens on `127.0.0.1`, starts `language-server --socket <port>`, waits for the connection with a liveness check, forwards stdout from LSP4IJ's pipe to the log handlers and gives the server two seconds after the exit notification. The initialization options carry the module's storage folder below the IDE's system directory.
+- The "Language Server" settings page has one setting, the language server extra args, stored for the current user.
+- Runs refuse a remote interpreter in `interpreterRefusal`, before the check and before a command line is built, and the run configuration's editor shows the same error.
 - Discovery sends the open documents keyed by `VirtualFile.uri`, which is `Paths.get(file.path).toUri()` (`RobotCodeTestManager.kt`), and matches discovered items by scheme and path of their `uri` (`DataItems.kt`, `isSameUri`). Run markers build their state URL from the item's `source` path (`RobotCodeRunLineMarkerContributor.kt`).
 
 **PyCharm 2026.1:**
@@ -20,18 +19,23 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 - `patchCommandLine` runs the command through the IDE's WSL agent (IJent) when it is available, and otherwise rewrites it to `wsl.exe --distribution <id> …`. The default options run the command in the user's login shell. With `setExecuteCommandInShell(false)`, both modes run the command directly (`--exec`, or a direct spawn) and take the working directory from the command line's directory: `wsl.exe` translates the Windows working directory, the agent converts it with `getWslPath`. In that mode the agent passes the `ProcessBuilder`'s environment to the process as it is.
 - `WslTargetEnvironment` and its request are deprecated in favour of `EelTargetEnvironment` (`@Internal`); the configuration class is not.
 
-**LSP4IJ 0.21.0:**
+**LSP4IJ 0.30.1:**
 - `LSPClientFeatures` (`@Experimental`, already used by the plugin's factory) has `setFileUriSupport(FileUriSupport)`. Its built-in conversion maps a file below `\\wsl.localhost\<distro>\` or `\\wsl$\<distro>\` to a `file://wsl.localhost/<distro>/…` URI and back (`WslUriConverter`); it never produces paths of the distribution.
-- Several code paths ignore a client's `FileUriSupport` and use the built-in conversion: `LSPIJUtils.applyWorkspaceEdit`, used for rename, for the edits of code actions and for `workspace/applyEdit`; the code-action request of intention actions (`LSPIntentionAction`); navigation links in tooltips; the reopen after a file rename. For an edit in `changes` form whose URI does not resolve, `applyWorkspaceEdit` creates the file.
-- `initialize` carries `processId`, the IDE's own process id, set before LSP4IJ calls the client features' `initializeParams` hook. `rootPath` is the IDE's path; the server uses `rootUri`.
-- For a stdio server, `OSProcessStreamConnectionProvider` decodes stdout with the command line's charset and writes it UTF-8 encoded into a pipe, which `getInputStream()` returns.
+- Several code paths ignore a client's `FileUriSupport` and use the built-in conversion: `LSPIJUtils.applyWorkspaceEdit`, used for rename, for the edits of code actions and for `workspace/applyEdit`; the code-action request of intention actions (`LSPIntentionAction`); and, as of 0.21.0, navigation links in tooltips and the reopen after a file rename. For an edit in `changes` form whose URI does not resolve, `applyWorkspaceEdit` creates the file.
+- `initialize` carries `processId`, the IDE's own process id, and for an instance `rootUri`, the instance root, which is the module's folder; LSP4IJ sets both before it calls the client features' `initializeParams` hook. The client features have no public access to their instance. `rootPath` is the IDE's path; the server uses `rootUri`.
+- For a stdio server, `OSProcessStreamConnectionProvider` decodes stdout with the command line's charset and writes it UTF-8 encoded into a pipe, which `getInputStream()` returns. Before the start it looks up an executable given as a bare name in the command line's environment; an executable given as a path, as in a patched WSL command line, stays as it is.
 
 **Server:**
 - Every file URI passes through `robotcode.core.uri.Uri`: incoming URIs as `Uri(uri).normalized()`, which converts to a path and back; outgoing ones from `Uri.from_path` (40 call sites in 13 files of the language server, the robot diagnostics, the analyzer and `discover`; `as_uri()` appears only in `uri.py` itself and in the results renderer of `robotcode results`). Rename and code actions answer with `documentChanges` that carry the document's own URI.
 - `discover` writes item `uri`s with `Uri.from_path`, `source` as a plain path, and reads the open documents from stdin keyed by `Uri(k).normalized()`.
 - The parent-process watcher starts only if `pid_exists(processId)` is true at `initialize`.
+- `language-server --socket <port>` connects to a port the client listens on. `language-server --tcp <port>` listens, by default on `127.0.0.1`, and serves every connection until it is ended (`jsonrpc2/server.py`, `start_tcp`); it reports no port that the system chose, and the language server does nothing when a connection closes, so only the exit notification and the parent-process watch end it.
 - In stdio mode the protocol goes to `sys.__stdout__.buffer`. Library and variable-file loading capture Python-level output (`_std_capture`); nothing else protects stdout. The read loop polls `peek(1)` and keeps polling at the end of input, so the process does not end when its input closes.
 - Internal options are hidden global options of the root command (`--default-path`, `--launcher-script`). The bundled libraries are installed with `pip --implementation py`, so they are pure Python.
+
+**VS Code:** `robotcode.languageServer.mode` chooses the connection, `stdio`, `pipe`, `socket` or `tcp`, by default `pipe`; `robotcode.languageServer.tcpPort` connects to a server started beforehand with `--tcp`.
+
+**WSL 2 networking:** in the default NAT mode, `127.0.0.1` inside the distribution is not the Windows loopback; with `localhostForwarding`, which is on by default, Windows forwards connections to `localhost:<port>` to a listener inside the distribution. In mirrored mode, Windows and the distribution share the loopback. Windows named pipes and Unix sockets do not cross into a WSL 2 distribution.
 
 **The community fix (#433 report):** it converts in `uri.py`, switched on by environment variables: incoming UNC URIs to Linux paths when `WSL_DISTRO_NAME` or a JetBrains flag is set, incoming drive URIs to `/mnt/<drive>`, and `from_path` to UNC URIs when the flag is set. A Kotlin `FileUriSupport` maps the Linux URIs that still came back to WSL files. It also contains unrelated changes: a semantic model flag, nested variables, cache metadata and CLI aliases.
 
@@ -40,8 +44,10 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 **Goals:**
 
 - One mapping between the IDE's and the distribution's view of files, computed by the plugin and applied the same way by the plugin and the server.
-- No change for local interpreters, VS Code and the command line.
-- The WSL interpreter joins the planned environment state as one more kind: same results model, consumers and triggers.
+- No change for local interpreters with the default settings, for VS Code and for the command line.
+- A connection to a server in WSL that works without user setup in WSL's default networking, and a choice of connection when it does not.
+- The WSL interpreter joins the environment check as one more kind: same results model, consumers and triggers.
+- Each module goes by its own interpreter: in a project whose modules use local and WSL interpreters, the processes of each module run where its interpreter is.
 - Only non-internal platform API.
 
 **Non-Goals:**
@@ -55,7 +61,7 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 
 ### Recognizing a WSL interpreter
 
-A small function returns, for an SDK, the WSL distribution and the interpreter path when the SDK's additional data is a `TargetBasedSdkAdditionalData` with a `WslTargetEnvironmentConfiguration` and implements `RemoteSdkPropertiesPaths`, and `null` otherwise. The environment state classifies this WSL kind before the generic remote kind. The interpreter's identity stays kind, SDK name and home path.
+A small function returns, for an SDK, the WSL distribution and the interpreter path when the SDK's additional data is a `TargetBasedSdkAdditionalData` with a `WslTargetEnvironmentConfiguration` and implements `RemoteSdkPropertiesPaths`, and `null` otherwise. `pythonInterpreterOf` gives such an SDK the new kind `WSL`, before it tests for the generic `REMOTE` kind. The interpreter's identity stays kind, SDK name and home path.
 
 Alternatives:
 - `PyTargetAwareAdditionalData` from the Python plugin: the same data, but a class of a PythonCore module, while the platform interfaces suffice.
@@ -63,7 +69,7 @@ Alternatives:
 
 ### Starting processes inside the distribution
 
-One function builds the WSL form of a command line for the interpreter and its arguments: `<interpreter path> <arguments>`, with the project folder's IDE path as working directory, no parent environment and UTF-8, handed to `WSLDistribution.patchCommandLine` with `setExecuteCommandInShell(false)`. The result is still a `GeneralCommandLine`, so LSP4IJ's provider and `CapturingProcessHandler` start it unchanged. `buildRobotCodeCommandLine` calls it, for the WSL kind, with `-u -X utf8 <bundled robotcode, distribution path> <mapping options> <robotcode arguments>`, so every robotcode process (language server, both discovery calls, and the profile list where it exists) gets the WSL form; the environment probe calls it with its snippet, because it runs before the state allows the builder. Process creation through the agent blocks; all callers already run on background threads.
+One function builds the WSL form of a command line for the interpreter and its arguments: `<interpreter path> <arguments>`, with an optional IDE path as working directory, no parent environment and UTF-8, handed to `WSLDistribution.patchCommandLine` with `setExecuteCommandInShell(false)`. The result is still a `GeneralCommandLine`, so LSP4IJ's provider and `CapturingProcessHandler` start it unchanged. `buildRobotCodeCommandLine` calls it for a module whose interpreter has the WSL kind, with the module folder as working directory and `-u -X utf8 <bundled robotcode, distribution path> <the module's mapping options> <robotcode arguments>`, so every robotcode process of the module (its language server, both discovery calls and its profile list) gets the WSL form. The environment probe calls it with its snippet and without a working directory, because it belongs to the interpreter, not to a module, and runs before the state allows the builder. Process creation through the agent blocks; all callers already run on background threads.
 
 - No shell: the default login shell reads the user's startup files, and anything they print would end up in the server's protocol stream.
 - No parent environment: the agent passes the `ProcessBuilder`'s environment unchanged, so the IDE's Windows `PATH` and other variables would reach the Linux process.
@@ -80,13 +86,33 @@ Alternatives:
 - Copying the tool into the distribution, per plugin version: faster imports, but a copy that must be versioned, refreshed and cleaned up, which nobody asked for. If the start over the mount proves too slow (task 4.3), a follow-up can add it.
 - A robotcode installed in the WSL environment: the version would drift from the plugin's.
 
-### Standard input and output for a server in WSL
+### The connection mode is a setting
 
-For the WSL kind, the provider starts `language-server --stdio`, opens no `ServerSocket`, and lets LSP4IJ's base class provide the streams. It does not forward the stdout pipe to the log, because that pipe now carries the protocol. The socket path of local interpreters stays as the connection change plans it.
+The "Language Server" page gets the setting "Mode", after VS Code's `robotcode.languageServer.mode`, stored for the current user like the extra args, with the values "Automatic", the default, "stdio", "socket" and "tcp". "Automatic" is socket for a module with a local interpreter, as today, and tcp for a module with a WSL interpreter. Each module's provider takes the mode of its interpreter's kind when it starts, so a project whose modules use both kinds runs both connections side by side, and a changed mode restarts the servers through the existing snapshot of their command lines. VS Code's `pipe` is left out: it does not cross into a WSL 2 distribution, and locally the socket mode serves the same purpose.
 
 Alternatives:
-- The server connects back to the plugin's socket: in WSL 2's default NAT mode, `127.0.0.1` inside the distribution is not the Windows loopback, and listening on the virtual network adapter would undo the loopback-only listener and needs a firewall rule.
-- The server listens inside the distribution and the plugin connects through WSL's localhost forwarding: the port must be chosen up front without knowing whether it is free inside WSL, it depends on `localhostForwarding`, and any local process can connect first.
+- A fixed connection per kind, without a setting: no way out when WSL's localhost forwarding is off or blocked.
+- tcp as the default for every kind: changes the local connection that works today.
+- A setting only for modules with a WSL interpreter: a setting that VS Code has would act differently in PyCharm.
+
+### tcp: the server listens, the plugin connects
+
+In tcp mode, the plugin takes a port that is free on the Windows loopback, starts `language-server --tcp <port>` with the one-client option (next decision), and connects to `127.0.0.1:<port>`, trying again until the server listens, with the liveness check and the 60-second limit of the socket mode. For a server inside WSL, the connection reaches the listener on the distribution's loopback through WSL's localhost forwarding in NAT mode, and directly in mirrored mode. The plugin chooses the port because the server reports none; a port that is taken inside the distribution ends the server with its error before the plugin connects, which fails the start like any failed start. stdout carries no protocol in this mode, so the provider forwards it to the log as in socket mode.
+
+Alternatives:
+- The server chooses the port and reports it: the plugin would have to read it from the server's output, or from a file written over the drive mount.
+- socket mode for a server in WSL: in NAT mode, the server would have to connect to the Windows host's address on WSL's virtual adapter, where the plugin would have to listen instead of on the loopback, behind a firewall rule. It stays available as a mode for mirrored networking.
+
+### A tcp server for one client
+
+A hidden option of `language-server`, internal for IDE clients like `--path-mapping`, makes the tcp mode serve one client: the server stops listening when the first connection is made and shuts down when that connection closes, the way it does after the exit notification. The plugin passes it in tcp mode for every interpreter kind, so that a server whose IDE ended without stopping it ends with the connection, also inside WSL, where no process id tells the server that the IDE is gone. Without the option, tcp mode serves every connection as before, so a server started by hand for VS Code's `robotcode.languageServer.tcpPort` keeps accepting VS Code after a window reload.
+
+Alternatives:
+- Ending every tcp server with its first connection: breaks that VS Code workflow.
+
+### stdio: the protocol on standard input and output
+
+In stdio mode, the provider starts `language-server --stdio`, opens no socket, and lets LSP4IJ's base class provide the streams. It does not forward the stdout pipe to the log, because that pipe carries the protocol. The mode needs no network at all, so it is the way out when WSL's localhost forwarding is off or blocked.
 
 ### A stdio mode that keeps stdout clean and ends with its input
 
@@ -98,17 +124,17 @@ Alternatives:
 
 ### No IDE process id for a server in WSL
 
-The factory's client features override `initializeParams` and set `processId` to `null` when the server was started for the WSL kind. Otherwise the server's `pid_exists` check runs against an unrelated Linux process with the same number, and could end the server when that process ends.
+The factory's client features override `initializeParams`: they take the module whose folder the params' `rootUri` is, as the connection provider takes it from the instance root, and set `processId` to `null` when that module's interpreter has the WSL kind. Otherwise the server's `pid_exists` check runs against an unrelated Linux process with the same number, and could end the server when that process ends.
 
 ### URIs are translated by the server, from a table the plugin passes
 
-The plugin passes the mapping as one hidden global option per root, `--path-mapping <client URI root>=<local path root>`, to the language server and to `discover`. `robotcode.core.uri` keeps the table for the process:
+The plugin passes a module's mapping as one hidden global option per root, `--path-mapping <client URI root>=<local path root>`, to the module's language server and to its `discover` calls. `robotcode.core.uri` keeps the table for the process:
 - an incoming `file:` URI whose scheme, host and first path segment (drive letter or distribution) match a client root, ignoring case, becomes the local root plus the unquoted rest;
 - `Uri.from_path` turns a path below a local root into the client root plus the quoted rest; the longest root wins;
 - with an empty table, nothing changes.
 
 The plugin builds the roots in exactly the form the IDE's own URIs have:
-- the distribution as the project shows it, for example `file://wsl.localhost/Ubuntu/=/`;
+- the interpreter's distribution with the prefix the module's folder uses, for example `file://wsl.localhost/Ubuntu/=/`, or the platform's default prefix for a module on a Windows drive;
 - each Windows drive root that exists, for example `file:///C:/=/mnt/c/`, with the distribution's mount root.
 
 The plugin installs no `FileUriSupport`.
@@ -127,36 +153,46 @@ Alternatives:
 
 ### The plugin maps its own paths with the same table
 
-A pure Kotlin mapper over strings holds the roots and converts paths in both directions with the same longest-root rule. It gives the tool path inside the distribution (for the builder) and the IDE path of each discovered item's `source`, which the run markers use for their state URL. The open documents that discovery receives keep their IDE URIs; the server translates them. Because the mapper does not call Windows-only API, its unit tests run on Linux.
+A pure Kotlin mapper over strings holds a module's roots and converts paths in both directions with the same longest-root rule. It gives the tool path inside the distribution (for the builder), whether the module's folder can be reached from the distribution (next decision), and the IDE path of each discovered item's `source`, which the run markers use for their state URL. The open documents that discovery receives keep their IDE URIs; the server translates them. Because the mapper does not call Windows-only API, its unit tests run on Linux.
 
 ### The environment check for the WSL kind
 
-Before it runs the interpreter, the state service checks that the distribution is among the installed ones and that the project folder's IDE path converts to a path of that distribution (`getWslPath` returns `null` for an unreachable path and throws for a path of another distribution). Then it runs the planned probe snippet through the WSL command-line function, with the bundled folder's distribution path as an argument, and the snippet reports one more field: whether that folder exists. The results and their texts are those of the spec; time limit, logging and retry are the planned ones.
+The check of a WSL interpreter stays a check of the interpreter, which the modules that use it share. Before it runs the interpreter, it checks that the distribution is among the installed ones and reads the distribution's mount root, in the background like the probe. Then it runs the probe snippet through the WSL command-line function, with the bundled folder's distribution path as an argument, and the snippet reports one more field: whether that folder exists. A usable result of a WSL interpreter keeps the distribution and its mount root. Time limit, logging and retry are those of a local interpreter.
+
+Whether a module's folder can be reached from the distribution is a result of the module, decided without a process: the module's mapper, built from the distribution and mount root of the usable result, converts the folder's IDE path. A folder without a mapping, such as a folder of another distribution or on a network share, gives the module the result that its folder cannot be reached from the interpreter's distribution, and the module gets no server and no discovery. The state of a module, which the banner, the builder and the client features read, is that result when it applies and otherwise the state of its interpreter, so the other modules with the same interpreter keep theirs. The results and their texts are those of the spec, with the module's name in a project with several modules, as for the other results.
+
+Alternatives:
+- The module folder as part of the check's identity: one probe process per module, also for modules with the same interpreter, while a cold WSL start takes seconds; and the triggers, an SDK change and Retry, would have to find every variant.
+- The folders of all modules in the interpreter's check: one module that cannot be reached would make the interpreter unusable for every module that uses it.
 
 ### Runs stay refused for the WSL kind
 
-The run path refuses a WSL interpreter with `CantRunException` and the "not supported yet" text before it builds a command line, so the WSL form of the builder never starts a run. The planned run-configuration base refuses remote interpreters itself; whichever of the two run paths exists gets the refusal.
+`interpreterRefusal` refuses the WSL kind as it refuses the other remote kinds, with the same text, before the check and before a command line is built, so the WSL form of the builder never starts a run; the run configuration's editor shows the same error. The requirement "Runs with remote interpreters" of `intellij-run-configurations` already says this for WSL interpreters, so the spec adds none.
 
-### The environment results as a modified requirement
+### The environment results as modified requirements
 
-The spec modifies the requirement "A separate result for each problem" as `intellij-environment-check` plans it, so that both are consistent after archiving. The block is copied from that plan as of 2026-10-03.
+The spec modifies the two requirements on remote interpreters in `intellij-python-environment`: the "not supported yet" result no longer applies to WSL interpreters, and a WSL interpreter is recognized without a local process as well. Both blocks are copied from the main spec as of 2026-11-28.
 
 ## Risks / Trade-offs
 
 - [`LSPClientFeatures` is `@Experimental`] → The plugin already depends on it; the change adds one override. `verifyPlugin` against 261 and the newer configured versions reports changes.
 - [PyCharm moves WSL interpreters to another configuration class, as the deprecation of `WslTargetEnvironment` in favour of an internal Eel environment suggests] → Recognition lives in one function with a test; an SDK it does not recognize falls back to the "remote, not supported yet" result, not to a broken server.
 - [The agent and `wsl.exe` modes differ: the environment of a process started without shell, and the translation of the working directory in `wsl.exe` mode] → The manual check covers the environment (task 4.3) and the working directory through the markers; if the translation fails, the builder sets the platform's working-directory option with a non-login shell instead.
+- [WSL's localhost forwarding is off (`localhostForwarding=false`), or does not reach a listener on the distribution's loopback] → The start of a WSL module's server in tcp mode fails with the connection's time limit, and its message names the stdio mode as the way out; task 4.3 checks NAT and mirrored mode and `localhostForwarding=false`.
+- [Another local process connects to the tcp listener before the plugin] → The server serves only that client and the plugin's start fails; it is the same window as the socket mode's listener on the loopback.
+- [In stdio mode, output before the server points file descriptor 1 at stderr, such as a `.pth` file that prints when the interpreter starts, reaches the protocol stream] → It does not concern the default modes; task 4.3 notes how LSP4IJ reacts to it.
 - [Slow start, because Python reads the bundled robotcode over the drive mount] → Measured in task 4.3; copying the tool is the fallback.
 - [A cache location in the IDE's system directory is written over the drive mount] → It works through the drive root of the table; the "Project folder" location keeps the cache inside WSL.
 - [LSP4IJ's built-in WSL conversion uses `URI.create`, which fails for paths with characters that must be encoded, such as spaces] → Outside RobotCode; task 4.3 checks a project path with a space, and the maintainer decides whether to report it to LSP4IJ.
-- [A cold WSL start takes longer than the probe's 30 seconds] → The planned check reports a timeout and checks again on the next trigger; task 4.3 records the time after `wsl --shutdown`.
-- [Absolute paths typed into settings, such as a Python path entry, reach the server unchanged] → In a WSL project they must be distribution paths or relative paths.
-- [The copied requirement block drifts from `intellij-environment-check`] → Copy it again if that plan changes before this change is archived.
+- [A cold WSL start takes longer than the probe's 30 seconds] → The check reports a timeout and checks again on the next trigger; task 4.3 records the time after `wsl --shutdown`.
+- [A file outside every module, such as a resource file from the WSL interpreter's `site-packages`, is served by the module whose SDK roots hold it, and it is not known whether PyCharm keeps a WSL SDK's library roots as `\\wsl.localhost\` paths] → In a project with one module, the only module serves it anyway; task 4.3 checks a project with two modules.
+- [Absolute paths typed into settings, such as a Python path entry, reach the server unchanged] → In a module with a WSL interpreter they must be distribution paths or relative paths.
+- [The copied requirement blocks drift from the main spec] → Copy them again if another change modifies them before this change is archived.
 - [Long command lines, one mapping option per drive] → Only existing drive roots, usually a handful.
 
 ## Migration Plan
 
-None. Nothing that is stored changes, and the server's new option is only passed by the plugin.
+None. The new "Mode" setting starts at "Automatic", which keeps today's connection for local interpreters, and the server's new options are only passed by the plugin.
 
 ## Open Questions
 
