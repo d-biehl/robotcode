@@ -4,11 +4,11 @@
 
 ### Requirement: Runs inside the WSL distribution
 
-A run whose interpreter is a WSL interpreter SHALL start the bundled robotcode inside the interpreter's distribution through PyCharm's support for WSL interpreters, without requiring robotcode to be installed in the distribution. Every path that the run passes to robotcode, such as the files and folders of a "Files and folders" target, SHALL be passed as the path of the same file inside the distribution, for a project inside the distribution and for a project on a Windows drive.
+A run whose interpreter is a WSL interpreter, added "On WSL" or, from PyCharm 2026.3 on, a WSL Python added as a local interpreter, SHALL start the bundled robotcode inside the interpreter's distribution through PyCharm's start of that interpreter, without requiring robotcode to be installed there. Every path that the run passes to robotcode, such as the files of a "Files and folders" target, SHALL be the path of the same file inside the distribution.
 
 #### Scenario: Gutter run of one test
 
-- **WHEN** a project inside the distribution "Ubuntu" uses a WSL interpreter and the user runs "First Test Passes" from the gutter
+- **WHEN** a module inside the distribution "Ubuntu" uses a WSL interpreter and the user runs "First Test Passes" from the gutter
 - **THEN** the robot process runs inside "Ubuntu", only that test runs, and the Run tool window shows its result
 
 #### Scenario: Files and folders target
@@ -16,24 +16,43 @@ A run whose interpreter is a WSL interpreter SHALL start the bundled robotcode i
 - **WHEN** the target is "Files and folders" with `tests/other.robot` and the user runs the configuration with a WSL interpreter
 - **THEN** robotcode receives the path of `tests/other.robot` inside the distribution, and only its tests run
 
-#### Scenario: Project on a Windows drive
+#### Scenario: Module on a Windows drive
 
-- **WHEN** a project in `C:\work\robot-project` uses a WSL interpreter and the user runs a suite from the gutter
-- **THEN** the robot process runs inside the distribution with the project folder below the distribution's mount folder as working directory, and the suite's tests run
+- **WHEN** a module in `C:\work\robot-project` uses a WSL interpreter and the user runs a suite from the gutter
+- **THEN** the robot process runs inside the distribution with the module's folder below the distribution's mount folder as working directory, and the suite's tests run
 
 #### Scenario: Environment variable
 
 - **WHEN** a configuration with a WSL interpreter sets the environment variable `FOO=bar` and runs a test that executes `Log    %{FOO}`
 - **THEN** the log of the run contains `bar`
 
+#### Scenario: WSL Python added as a local interpreter
+
+- **WHEN** in PyCharm 2026.3 a configuration's interpreter is `\\wsl.localhost\Ubuntu\usr\bin\python3`, added with "Add Local Interpreter", and the user runs a test from the gutter, once in a module inside "Ubuntu" and once in a module on `C:`
+- **THEN** both times the robot process runs inside "Ubuntu", and the Run tool window shows the test's result
+
+### Requirement: A WSL run needs a working directory that the distribution can reach
+
+A run with a WSL interpreter whose working directory cannot be reached from the interpreter's distribution SHALL NOT start a process, and its error SHALL say that the working directory cannot be reached from the interpreter's distribution.
+
+#### Scenario: Working directory in another distribution
+
+- **WHEN** a configuration with a WSL interpreter of the distribution "Ubuntu" has `\\wsl.localhost\Debian\home\u\p` as working directory and the user runs it
+- **THEN** no process starts, and the error of the run says that its working directory cannot be reached from the interpreter's distribution
+
 ### Requirement: Debugger connection of a WSL run
 
-The connection between the debugger of a run with a WSL interpreter and the IDE SHALL be forwarded by PyCharm, SHALL NOT need a firewall rule on Windows and SHALL work in every networking mode of WSL; inside the distribution, the debugger SHALL listen on the loopback address only.
+For an interpreter added "On WSL", the connection between the debugger of a run and the IDE SHALL be forwarded by PyCharm, SHALL NOT need a firewall rule and SHALL work in every networking mode of WSL. For a WSL Python added as a local interpreter, the connection SHALL go through WSL's localhost forwarding, and a run that cannot connect SHALL say that it needs that forwarding. Inside the distribution, the debugger SHALL listen on the loopback address only.
 
 #### Scenario: Mirrored networking
 
 - **WHEN** WSL runs in mirrored networking mode and the user debugs a test with a WSL interpreter
 - **THEN** the debugger connects and the session starts as in WSL's default networking mode
+
+#### Scenario: Localhost forwarding switched off
+
+- **WHEN** WSL's localhost forwarding is switched off and the user debugs a test with a WSL Python added as a local interpreter
+- **THEN** the run ends with a console message that the debugger could not be reached and that it needs WSL's localhost forwarding
 
 ## MODIFIED Requirements
 

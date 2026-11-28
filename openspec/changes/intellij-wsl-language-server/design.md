@@ -19,6 +19,12 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 - `patchCommandLine` runs the command through the IDE's WSL agent (IJent) when it is available, and otherwise rewrites it to `wsl.exe --distribution <id> …`. The default options run the command in the user's login shell. With `setExecuteCommandInShell(false)`, both modes run the command directly (`--exec`, or a direct spawn) and take the working directory from the command line's directory: `wsl.exe` translates the Windows working directory, the agent converts it with `getWslPath`. In that mode the agent passes the `ProcessBuilder`'s environment to the process as it is.
 - `WslTargetEnvironment` and its request are deprecated in favour of `EelTargetEnvironment` (`@Internal`); the configuration class is not.
 
+**PyCharm 2026.3** (checked on 2026-11-28 in PyCharm 2026.3.0.2 on the Windows VM and in its sources at `pycharm/263.7307.351`):
+- "Add Interpreter → On WSL…" still creates the form above: `PyTargetAwareAdditionalData` with a `WslTargetEnvironmentConfiguration`, home path `/usr/bin/python3`, `PythonSdkUtil.isRemote` true.
+- "Add Local Interpreter → Select existing" with a path such as `\\wsl.localhost\Ubuntu\usr\bin\python3` creates a second form: a plain `PythonSdkAdditionalData` without a target, home path `//wsl.localhost/Ubuntu/usr/bin/python3`, `isRemote` false. The registry key `python.eel.native`, off by default, does not matter for it. PyCharm 2026.1 and 2026.2 load such an SDK as invalid (`PyInvalidSdk`), so the second form exists from 2026.3 on.
+- `GeneralCommandLine` starts a process whose executable lies on a WSL path inside the distribution, through the IDE's WSL agent; it converts arguments that are `\\wsl…` paths and leaves `C:\` paths and the environment as they are. So RobotCode takes such an SDK for a local one today: its probe happens to run inside WSL, but the bundled tool's `C:\` path, the working directory and the server's connection would not work.
+- `WslPath.parseWindowsUncPath`, unannotated in 2026.1 to 2026.3, gives the distribution id and the Linux path of such a home path, also in its `//wsl…` form.
+
 **LSP4IJ 0.30.1:**
 - `LSPClientFeatures` (`@Experimental`, already used by the plugin's factory) has `setFileUriSupport(FileUriSupport)`. Its built-in conversion maps a file below `\\wsl.localhost\<distro>\` or `\\wsl$\<distro>\` to a `file://wsl.localhost/<distro>/…` URI and back (`WslUriConverter`); it never produces paths of the distribution.
 - Several code paths ignore a client's `FileUriSupport` and use the built-in conversion: `LSPIJUtils.applyWorkspaceEdit`, used for rename, for the edits of code actions and for `workspace/applyEdit`; the code-action request of intention actions (`LSPIntentionAction`); and, as of 0.21.0, navigation links in tooltips and the reopen after a file rename. For an edit in `changes` form whose URI does not resolve, `applyWorkspaceEdit` creates the file.
@@ -61,11 +67,12 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 
 ### Recognizing a WSL interpreter
 
-A small function returns, for an SDK, the WSL distribution and the interpreter path when the SDK's additional data is a `TargetBasedSdkAdditionalData` with a `WslTargetEnvironmentConfiguration` and implements `RemoteSdkPropertiesPaths`, and `null` otherwise. `pythonInterpreterOf` gives such an SDK the new kind `WSL`, before it tests for the generic `REMOTE` kind. The interpreter's identity stays kind, SDK name and home path.
+A small function returns, for an SDK, the WSL distribution and the interpreter path in two cases: when the SDK's additional data is a `TargetBasedSdkAdditionalData` with a `WslTargetEnvironmentConfiguration` and implements `RemoteSdkPropertiesPaths` (an interpreter added "On WSL"), and when the SDK has no target and `WslPath.parseWindowsUncPath` parses its home path (a WSL Python added as a local interpreter, from PyCharm 2026.3 on); the distribution then comes from `WslDistributionManager` by the parsed id. Otherwise it returns `null`. `pythonInterpreterOf` gives both the new kind `WSL`, before it tests for the generic `REMOTE` kind; the rest of this design does not tell the two forms apart. The interpreter's identity stays kind, SDK name and home path.
 
 Alternatives:
 - `PyTargetAwareAdditionalData` from the Python plugin: the same data, but a class of a PythonCore module, while the platform interfaces suffice.
 - The type id `wsl` alone: it does not give the distribution.
+- Leaving the second form to PyCharm's own WSL start of local command lines: it translates neither the bundled tool's `C:\` path nor the working directory nor the server's file locations.
 
 ### Starting processes inside the distribution
 
@@ -187,6 +194,7 @@ The spec modifies the two requirements on remote interpreters in `intellij-pytho
 - [A cold WSL start takes longer than the probe's 30 seconds] → The check reports a timeout and checks again on the next trigger; task 4.3 records the time after `wsl --shutdown`.
 - [A file outside every module, such as a resource file from the WSL interpreter's `site-packages`, is served by the module whose SDK roots hold it, and it is not known whether PyCharm keeps a WSL SDK's library roots as `\\wsl.localhost\` paths] → In a project with one module, the only module serves it anyway; task 4.3 checks a project with two modules.
 - [Absolute paths typed into settings, such as a Python path entry, reach the server unchanged] → In a module with a WSL interpreter they must be distribution paths or relative paths.
+- [The second form depends on PyCharm 2026.3 keeping a WSL Python as a local SDK with a UNC home path] → Recognition lives in the same function, with a test per form; task 4.3 adds such an interpreter on the VM.
 - [The copied requirement blocks drift from the main spec] → Copy them again if another change modifies them before this change is archived.
 - [Long command lines, one mapping option per drive] → Only existing drive roots, usually a handful.
 

@@ -4,12 +4,17 @@
 
 ### Requirement: WSL interpreters are checked inside their distribution
 
-When the interpreter a module uses is a WSL interpreter of PyCharm on Windows, the plugin SHALL check it by running it inside its WSL distribution, never as a process on the Windows side, with the same minimum versions, time limit and handling of a failed check as for a local interpreter.
+When the interpreter a module uses is a WSL interpreter of PyCharm on Windows, also a Python inside a WSL distribution that was added as a local interpreter, the plugin SHALL check it by running it inside its WSL distribution, never as a process on the Windows side, with the same minimum versions, time limit and handling of a failed check as for a local interpreter.
 
 #### Scenario: Usable WSL interpreter
 
 - **WHEN** the project's interpreter is a WSL interpreter with Python 3.12 and Robot Framework 7 in the distribution "Ubuntu", and a Robot file of the project is opened
 - **THEN** the check runs inside "Ubuntu", finds the interpreter usable, and the language server starts
+
+#### Scenario: WSL Python added as a local interpreter
+
+- **WHEN** in PyCharm 2026.3 the project's interpreter was added with "Add Local Interpreter" as `\\wsl.localhost\Ubuntu\usr\bin\python3`, with Python 3.12 and Robot Framework 7, and a Robot file of the project is opened
+- **THEN** the check runs inside "Ubuntu", finds the interpreter usable, and the language server starts inside the distribution
 
 #### Scenario: Old Python inside WSL
 

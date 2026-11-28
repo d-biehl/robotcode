@@ -9,14 +9,19 @@ For a run whose interpreter is a WSL interpreter, every location that the run re
 #### Scenario: Navigation from the results tree
 
 - **WHEN** a run of `tests/sample.robot` with a WSL interpreter has finished and the user double-clicks the failed test in the results tree
-- **THEN** the IDE opens the project's `tests/sample.robot` at the test's line
+- **THEN** the IDE opens the module's `tests/sample.robot` at the test's line
 
 #### Scenario: Gutter states after the run
 
 - **WHEN** that run has finished with one failed and two passed tests
 - **THEN** the run markers of the three tests in `tests/sample.robot` show their result states
 
-#### Scenario: Project on a Windows drive
+#### Scenario: Module on a Windows drive
 
 - **WHEN** a run of a suite in `C:\work\robot-project` with a WSL interpreter has finished
 - **THEN** navigating from the results tree opens the suite below `C:\work\robot-project`
+
+#### Scenario: WSL Python added as a local interpreter
+
+- **WHEN** in PyCharm 2026.3 a run of `tests/sample.robot` with a WSL Python added with "Add Local Interpreter" has finished and the user double-clicks a test in the results tree
+- **THEN** the IDE opens the module's `tests/sample.robot` at the test's line
