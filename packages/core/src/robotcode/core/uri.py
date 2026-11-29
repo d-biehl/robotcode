@@ -5,7 +5,7 @@ import re
 import sys
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Optional, Union, overload
+from typing import Any, Iterable, Iterator, Mapping, Optional, Union, overload
 from urllib import parse
 
 from .utils.path import normalized_path
@@ -19,6 +19,80 @@ _DEFAULT_SCHEME = "file"
 
 class InvalidUriError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class PathMapping:
+    """A root of the client's file URIs, such as `file://wsl.localhost/Ubuntu/`, and the local path it stands for,
+    such as `/`."""
+
+    client_root: str
+    local_root: str
+
+
+@dataclass(frozen=True)
+class _ParsedPathMapping:
+    client_root: str
+    scheme: str
+    netloc: str
+    segments: tuple[str, ...]
+    local_root: str
+
+
+_path_mappings: list[_ParsedPathMapping] = []
+
+
+def _segments(path: str) -> list[str]:
+    return [s for s in path.split("/") if s]
+
+
+def set_path_mappings(mappings: Iterable[PathMapping]) -> None:
+    """Sets the path mappings of this process. A client URI below a client root becomes a path below its local root,
+    and a path below a local root becomes a URI below its client root; the longest root wins."""
+    parsed = []
+    for m in mappings:
+        client_root = m.client_root if m.client_root.endswith("/") else m.client_root + "/"
+        parts = parse.urlparse(client_root)
+        local_root = m.local_root.replace("\\", "/")
+        if not local_root.endswith("/"):
+            local_root += "/"
+        parsed.append(
+            _ParsedPathMapping(
+                client_root,
+                parts.scheme.lower(),
+                parse.unquote(parts.netloc).lower(),
+                tuple(s.lower() for s in _segments(parse.unquote(parts.path))),
+                local_root,
+            )
+        )
+    _path_mappings[:] = parsed
+
+
+def _client_to_local(scheme: str, netloc: str, path: str) -> Optional[str]:
+    segments = _segments(path)
+    lowered = [s.lower() for s in segments]
+    best: Optional[_ParsedPathMapping] = None
+    for m in _path_mappings:
+        if (
+            m.scheme == scheme.lower()
+            and m.netloc == netloc.lower()
+            and tuple(lowered[: len(m.segments)]) == m.segments
+            and (best is None or len(m.segments) > len(best.segments))
+        ):
+            best = m
+    if best is None:
+        return None
+    return best.local_root + "/".join(segments[len(best.segments) :])
+
+
+def _local_to_client(path: str) -> Optional[str]:
+    best: Optional[_ParsedPathMapping] = None
+    for m in _path_mappings:
+        if (path + "/").startswith(m.local_root) and (best is None or len(m.local_root) > len(best.local_root)):
+            best = m
+    if best is None:
+        return None
+    return best.client_root + parse.quote(path[len(best.local_root) :])
 
 
 @dataclass
@@ -124,7 +198,15 @@ class Uri(Mapping[str, str]):
         if self._parts.scheme not in ["file", "untitled"]:
             raise InvalidUriError(f"Invalid URI scheme '{self!s}'.")
 
-        if netloc and self._parts.scheme == "file":
+        mapped = (
+            _client_to_local(self._parts.scheme, netloc, path)
+            if _path_mappings and self._parts.scheme == "file"
+            else None
+        )
+        if mapped is not None:
+            value = mapped
+
+        elif netloc and self._parts.scheme == "file":
             # unc path: file://shares/c$/far/boo
             value = "//{}{}".format(netloc, path or "")
 
@@ -167,6 +249,11 @@ class Uri(Mapping[str, str]):
 
     @staticmethod
     def from_path(path: Union[str, Path, os.PathLike[str]]) -> Uri:
+        if _path_mappings:
+            mapped = _local_to_client(Path(path).as_posix())
+            if mapped is not None:
+                return Uri(mapped)
+
         result = Uri(Path(path).as_uri())
 
         result._parts.path = parse.quote(parse.unquote(result._parts.path))

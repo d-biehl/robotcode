@@ -8,6 +8,7 @@ from typing import IO, Any, List, Literal, Mapping, Optional
 
 import click
 
+from robotcode.core.uri import PathMapping, set_path_mappings
 from robotcode.core.utils.cli import show_hidden_arguments
 from robotcode.core.utils.logging import LoggingDescriptor
 from robotcode.plugin import (
@@ -64,6 +65,16 @@ def _warn_about_ignored_wrapper(ctx: click.Context, app: Application) -> None:
         return
     if not invoked_command_is_wrappable(ctx):
         app.warning(f"Ignoring --wrapper: '{ctx.invoked_subcommand}' does not execute Robot Framework.")
+
+
+def _parse_path_mappings(ctx: click.Context, param: click.Parameter, values: tuple[str, ...]) -> List[PathMapping]:
+    result = []
+    for value in values:
+        client_root, sep, local_root = value.partition("=")
+        if not sep or not client_root or not local_root:
+            raise click.BadParameter(f"'{value}' is not of the form CLIENT_URI_ROOT=LOCAL_PATH_ROOT.", ctx, param)
+        result.append(PathMapping(client_root, local_root))
+    return result
 
 
 def _set_output_options(app: Application, color: Optional[bool], pager: Optional[bool]) -> None:
@@ -373,6 +384,16 @@ class RobotCodeGroup(AliasedGroup):
     help="Path to the launcher script. This is an internal option.",
 )
 @click.option(
+    "--path-mapping",
+    "path_mappings",
+    metavar="CLIENT_URI_ROOT=LOCAL_PATH_ROOT",
+    multiple=True,
+    hidden=show_hidden_arguments(),
+    callback=_parse_path_mappings,
+    help="Maps the file URIs of the client below CLIENT_URI_ROOT to the local paths below LOCAL_PATH_ROOT, and back. "
+    "**This is an internal option for IDE clients**",
+)
+@click.option(
     "--debugpy",
     is_flag=True,
     hidden=show_hidden_arguments(),
@@ -422,6 +443,7 @@ def robotcode(
     wrapper: Optional[str] = None,
     no_wrapper: bool = False,
     launcher_script: Optional[str] = None,
+    path_mappings: Optional[List[PathMapping]] = None,
     debugpy: bool = False,
     debugpy_port: int = 5678,
     debugpy_wait_for_client: bool = False,
@@ -447,6 +469,7 @@ def robotcode(
     app.config.output_format = format
     app.config.launcher_script = launcher_script
     app.config.default_paths = default_path
+    set_path_mappings(path_mappings or [])
     app.config.log_enabled = log
     app.config.log_level = log_level
     app.config.log_calls = log_calls

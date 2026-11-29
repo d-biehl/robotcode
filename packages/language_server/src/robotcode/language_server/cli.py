@@ -7,6 +7,7 @@ from click.core import ParameterSource
 
 from robotcode.analyze.config import AnalyzeConfig
 from robotcode.core.types import ServerMode, TcpParams
+from robotcode.core.utils.cli import show_hidden_arguments
 from robotcode.plugin import Application, UnknownError, pass_application
 from robotcode.plugin.click_helper.options import (
     resolve_server_options,
@@ -31,6 +32,7 @@ def run_server(
     profile: Optional[RobotBaseProfile] = None,
     analysis_config: Optional[WorkspaceAnalysisConfig] = None,
     configuration_errors: Optional[List[str]] = None,
+    single_client: bool = False,
 ) -> None:
     from .robotframework.server import RobotLanguageServer
 
@@ -41,6 +43,7 @@ def run_server(
         profile=profile,
         analysis_config=analysis_config,
         configuration_errors=configuration_errors,
+        single_client=single_client,
     ) as server:
         server.run()
 
@@ -58,6 +61,13 @@ def run_server(
         },
     )
 )
+@click.option(
+    "--single-client",
+    is_flag=True,
+    hidden=show_hidden_arguments(),
+    help="With `--tcp`, stops listening at the first connection and ends when that connection is closed. "
+    "**This is an internal option for IDE clients**",
+)
 @click.version_option(version=__version__, prog_name="RobotCode Language Server")
 @click.argument("paths", nargs=-1, type=click.Path(exists=True, file_okay=False))
 @pass_application
@@ -73,6 +83,7 @@ def language_server(
     stdio: Optional[bool],
     socket: Optional[AddressesPort],
     pipe: Optional[str],
+    single_client: bool,
     paths: Sequence[Path],
 ) -> None:
     """Run Robot Framework Language Server."""
@@ -140,6 +151,7 @@ def language_server(
             profile=profile,
             analysis_config=analysis_config,
             configuration_errors=configuration_errors,
+            single_client=single_client,
         )
     except SystemExit as e:
         app.verbose(f"Server exited with code {e.code}", err=e.code != 0)

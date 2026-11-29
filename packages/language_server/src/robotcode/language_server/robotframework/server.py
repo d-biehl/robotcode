@@ -20,8 +20,9 @@ class RobotLanguageServer(LanguageServerBase[RobotLanguageServerProtocol]):
         profile: Optional[RobotBaseProfile] = None,
         analysis_config: Optional[WorkspaceAnalysisConfig] = None,
         configuration_errors: Optional[List[str]] = None,
+        single_client: bool = False,
     ):
-        super().__init__(mode, tcp_params, pipe_name)
+        super().__init__(mode, tcp_params, pipe_name, single_client)
         self.profile = profile
         self.analysis_config = analysis_config
         self.configuration_errors = configuration_errors

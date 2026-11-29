@@ -26,7 +26,7 @@ from typing_extensions import Self
 from robotcode.core.types import ServerMode, TcpParams
 from robotcode.core.utils.logging import LoggingDescriptor
 
-from .protocol import JsonRPCException
+from .protocol import JsonRPCException, JsonRPCProtocolBase
 
 __all__ = ["JsonRPCServer"]
 
@@ -35,6 +35,13 @@ TProtocol = TypeVar("TProtocol", bound=asyncio.Protocol)
 
 class NotSupportedError(Exception):
     pass
+
+
+class _RejectingProtocol(asyncio.Protocol):
+    """Closes a connection of a server that serves one client only and already has it."""
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        transport.close()
 
 
 class StdOutTransportAdapter(asyncio.Transport):
@@ -67,15 +74,22 @@ class _JsonRPCServerState:
 class JsonRPCServer(Generic[TProtocol], abc.ABC):
     _logger = LoggingDescriptor()
 
+    # whether a server on standard input and output ends when its input ends, also without being told to end
+    _ends_with_input = False
+
     def __init__(
         self,
         mode: ServerMode = ServerMode.STDIO,
         tcp_params: TcpParams = TcpParams(None, 0),
         pipe_name: Optional[str] = None,
+        single_client: bool = False,
     ):
         self.mode = mode
         self.tcp_params = tcp_params
         self.pipe_name = pipe_name
+        # in TCP mode, the server stops listening at the first connection and ends when that connection is lost
+        self.single_client = single_client
+        self._has_client = False
 
         self._run_func: Optional[Callable[[], None]] = None
         self._serve_func: Optional[Callable[[], Coroutine[None, None, None]]] = None
@@ -281,7 +295,14 @@ class JsonRPCServer(Generic[TProtocol], abc.ABC):
     def start_stdio(self) -> None:
         self.mode = ServerMode.STDIO
 
-        transport = StdOutTransportAdapter(sys.__stdin__.buffer, sys.__stdout__.buffer)  # type: ignore
+        # The protocol gets a duplicate of file descriptor 1, and descriptor 1 goes to stderr, so that `print`, native
+        # writes and child processes cannot write into the protocol stream.
+        stdout = cast(Any, sys.__stdout__)
+        stdout.flush()
+        protocol_fd = os.dup(stdout.fileno())
+        os.dup2(cast(Any, sys.__stderr__).fileno(), stdout.fileno())
+
+        transport = StdOutTransportAdapter(cast(Any, sys.__stdin__).buffer, os.fdopen(protocol_fd, "wb"))
 
         protocol = self.create_protocol()
 
@@ -302,6 +323,9 @@ class JsonRPCServer(Generic[TProtocol], abc.ABC):
                             data = os.read(fd, 10000)
                             if data:
                                 self.loop.call_soon_threadsafe(protocol.data_received, data)
+                            elif self._ends_with_input:
+                                # the client is gone, also when it did not tell the server to end
+                                break
                             else:
                                 # end of input, wait a bit if we are not closing
                                 stop_event.wait(0.01)
@@ -323,10 +347,32 @@ class JsonRPCServer(Generic[TProtocol], abc.ABC):
     async def start_tcp(self, host: Union[str, Sequence[str], None] = None, port: int = 0) -> None:
         self.mode = ServerMode.TCP
 
-        self._server = await self.loop.create_server(self.create_protocol, host, port, reuse_address=True)
+        factory: Callable[[], asyncio.BaseProtocol] = (
+            self._create_single_client_protocol if self.single_client else self.create_protocol
+        )
+        self._server = await self.loop.create_server(factory, host, port, reuse_address=True)
 
         self._serve_func = self._server.serve_forever
         self._run_func = self.loop.run_forever
+
+    def _create_single_client_protocol(self) -> asyncio.BaseProtocol:
+        if self._has_client:
+            return _RejectingProtocol()
+        self._has_client = True
+
+        protocol = self.create_protocol()
+        if isinstance(protocol, JsonRPCProtocolBase):
+            protocol.on_connection_made.add(self._single_client_made)
+            protocol.on_connection_lost.add(self._single_client_lost)
+        return protocol
+
+    # closing the server before the connection is made would keep asyncio from attaching it to the server
+    def _single_client_made(self, sender: Any, transport: asyncio.BaseTransport) -> None:
+        if self._server is not None:
+            self._server.close()
+
+    def _single_client_lost(self, sender: Any, exc: Optional[BaseException]) -> None:
+        self.loop.stop()
 
     @_logger.call
     async def start_pipe(self, pipe_name: Optional[str]) -> None:
