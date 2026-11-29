@@ -70,7 +70,7 @@ The `initialize` request to a language server inside a WSL distribution SHALL NO
 
 #### Scenario: Library that prints while it is loaded
 
-- **WHEN** a suite of a module with a WSL interpreter imports a Python library that prints 200 KB to standard output while it is imported, once in tcp mode and once in stdio mode
+- **WHEN** a suite of a module with a WSL interpreter imports a Python library that writes 200 KB to the standard output of the server process while it is imported, once in tcp mode and once in stdio mode
 - **THEN** each time the output appears in the logs of the module's language server, and the server keeps answering requests, for example completion in that suite
 
 ### Requirement: A language server on standard input and output ends with its input

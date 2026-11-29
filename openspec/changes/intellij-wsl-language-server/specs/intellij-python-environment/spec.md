@@ -21,19 +21,29 @@ When the interpreter a module uses is a WSL interpreter of PyCharm on Windows, a
 - **WHEN** the project's WSL interpreter is Python 3.9
 - **THEN** the banner says that Python 3.9 is older than 3.10 and names the requirement, as for a local interpreter
 
-### Requirement: What is verified before a WSL interpreter runs
+### Requirement: What is verified and copied before a WSL interpreter runs
 
-Before it runs a WSL interpreter, the plugin SHALL verify that the interpreter's distribution is installed. The check SHALL also verify that RobotCode's bundled files can be reached from inside the distribution.
+Before it runs a WSL interpreter, the plugin SHALL verify that the interpreter's distribution is installed. The check SHALL then copy RobotCode's bundled files into the distribution once per plugin version, and SHALL remove the copies of other versions.
 
 #### Scenario: Distribution no longer installed
 
 - **WHEN** the project's WSL interpreter belongs to a distribution that has been uninstalled
 - **THEN** the banner says that the interpreter's WSL distribution is not installed, and the interpreter is not started
 
-#### Scenario: Windows drives not mounted
+#### Scenario: Copy cannot be made
 
-- **WHEN** the distribution does not mount the Windows drives, so that the plugin's folder is not visible inside it
-- **THEN** the banner says that RobotCode cannot reach its bundled files from the distribution and that WSL must mount the Windows drives
+- **WHEN** no copy of the plugin's version exists in the distribution, and the user's cache folder there cannot be written
+- **THEN** the banner says that RobotCode cannot copy its bundled files into the distribution and that WSL must mount the Windows drives, and no robotcode process starts for the project
+
+#### Scenario: Second start with the same version
+
+- **WHEN** the project with a WSL interpreter is opened again with the same plugin version
+- **THEN** the check copies no file, and the language server starts within a few seconds
+
+#### Scenario: Plugin update
+
+- **WHEN** the plugin was updated and the project with a WSL interpreter is opened
+- **THEN** the distribution holds a copy of the new version's bundled files, and the copy of the old version is removed
 
 ### Requirement: A module's folder must be reachable from its WSL distribution
 
@@ -46,7 +56,7 @@ For a module with a WSL interpreter, the plugin SHALL verify, without running a 
 
 ### Requirement: Every robotcode process of a module with a WSL interpreter runs inside the distribution
 
-For a module whose interpreter is a WSL interpreter, every robotcode process the plugin starts for the module, other than Run and Debug, SHALL run inside the interpreter's distribution, as the distribution's default user, with the bundled robotcode from the plugin's folder and the module's folder as working directory. Environment variables of the IDE's Windows environment SHALL NOT be passed on to these processes, and output of the distribution's shell startup files SHALL NOT reach them.
+For a module whose interpreter is a WSL interpreter, every robotcode process the plugin starts for the module, other than Run and Debug, SHALL run inside the interpreter's distribution, as the distribution's default user, with the copy of the bundled robotcode and the module's folder as working directory. Environment variables of the IDE's Windows environment SHALL NOT be passed on to these processes, and output of the distribution's shell startup files SHALL NOT reach them.
 
 #### Scenario: No robotcode process on Windows
 
@@ -65,7 +75,7 @@ For a module whose interpreter is a WSL interpreter, every robotcode process the
 
 ### Requirement: WSL problems are results of their own
 
-The check SHALL also tell these results apart, and both the banner on Robot files and the error of the profile list SHALL name the one that applies together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer": the WSL distribution of a WSL interpreter is not installed; RobotCode's bundled files cannot be reached from inside the WSL distribution; a module's folder cannot be reached from the WSL distribution of its interpreter.
+The check SHALL also tell these results apart, and both the banner on Robot files and the error of the profile list SHALL name the one that applies together with the requirement "Python 3.10 or newer with Robot Framework 5.0 or newer": the WSL distribution of a WSL interpreter is not installed; RobotCode's bundled files cannot be copied into the WSL distribution; a module's folder cannot be reached from the WSL distribution of its interpreter.
 
 #### Scenario: Profile list with an uninstalled distribution
 
