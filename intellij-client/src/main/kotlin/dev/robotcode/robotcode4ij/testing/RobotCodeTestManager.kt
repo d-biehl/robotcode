@@ -68,6 +68,7 @@ import dev.robotcode.robotcode4ij.recordDiscoverySnapshot
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
 import dev.robotcode.robotcode4ij.robotSettings
 import dev.robotcode.robotcode4ij.rootPythonPath
+import dev.robotcode.robotcode4ij.wslPathMapperOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -395,7 +396,7 @@ class RobotCodeTestManager(private val project: Project, private val scope: Coro
         }
         val environment = project.robotCodeEnvironment
         val interpreter = environment.interpreterOf(module)
-        val state = environment.state(interpreter)
+        val state = environment.stateOf(module)
         if (state == EnvironmentState.Unknown && environment.isRobotProject) {
             environment.requestCheck(interpreter)
         }
@@ -518,7 +519,9 @@ class RobotCodeTestManager(private val project: Project, private val scope: Coro
             return null
         }
         val result = try {
-            decodeDiscoverResult(output.stdout)
+            // the sources of a module with a WSL interpreter are paths inside its distribution
+            val decoded = decodeDiscoverResult(output.stdout)
+            module?.let { project.wslPathMapperOf(it) }?.let { decoded.withSources(it::toIde) } ?: decoded
         } catch (e: IllegalArgumentException) {
             val text = RobotCodeBundle.message("discovery.failed.output", e.message ?: "")
             discoveryFailed(key, commandLine, output, text)
@@ -761,7 +764,16 @@ private fun getRfcCompliantUri(virtualFile: VirtualFile): String {
         filePath
     }
     
-    return Paths.get(normalizedPath).toUri().toString().removeSuffix("/")
+    return uncHostForm(Paths.get(normalizedPath).toUri().toString().removeSuffix("/"))
+}
+
+/**
+ * Java writes the URI of a UNC path whose host is no valid host name, such as `\\wsl$\Ubuntu\…`, as `file:////wsl$/…`,
+ * while the language server and LSP4IJ write `file://wsl$/…`; the URIs of discovery and of the open documents take
+ * that form too.
+ */
+internal fun uncHostForm(uri: String): String {
+    return if (uri.startsWith("file:////")) "file://" + uri.removePrefix("file:////") else uri
 }
 
 private fun isWindows(): Boolean = System.getProperty("os.name").lowercase().contains("win")

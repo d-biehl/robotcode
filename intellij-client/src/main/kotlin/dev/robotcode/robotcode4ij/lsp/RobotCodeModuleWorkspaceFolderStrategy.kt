@@ -74,6 +74,16 @@ class RobotCodeModuleWorkspaceFolderStrategy : ProjectWorkspaceFolderStrategy() 
             }
         }
 
+        /**
+         * The module of the instance whose `initialize` request carries [folders]: they hold the root of the instance,
+         * which is the module's first content root.
+         */
+        fun moduleOfWorkspaceFolders(project: Project, folders: List<WorkspaceFolder>?): Module? {
+            val uris = folders.orEmpty().map { it.uri }.toSet()
+            return runReadActionBlocking { ModuleManager.getInstance(project).modules.toList() }
+                .firstOrNull { instanceRootOf(it)?.uri in uris }
+        }
+
         /** The root of the instance of [module], or null when the module has no content root. */
         fun instanceRootOf(module: Module, fileUriSupport: FileUriSupport = FileUriSupport.DEFAULT): WorkspaceFolder? {
             val folder = runReadActionBlocking { ModuleRootManager.getInstance(module).contentRoots.firstOrNull() }

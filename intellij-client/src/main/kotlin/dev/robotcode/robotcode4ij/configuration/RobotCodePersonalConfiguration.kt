@@ -12,6 +12,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.util.execution.ParametersListUtil
 import dev.robotcode.robotcode4ij.configuration.SimplePersistentStateComponentHelper.delegate
 import dev.robotcode.robotcode4ij.configuration.SimplePersistentStateComponentHelper.stringDelegate
+import dev.robotcode.robotcode4ij.lsp.LanguageServerMode
 import dev.robotcode.robotcode4ij.publishRobotCodeSettingsChanged
 
 /**
@@ -43,6 +44,9 @@ class RobotCodePersonalConfiguration(private val project: Project) :
         var extraArgs by string()
         var languageServerExtraArgs by string()
 
+        // how the plugin connects to the language servers, as VS Code's robotcode.languageServer.mode
+        var languageServerMode by enum(LanguageServerMode.AUTOMATIC)
+
         // the robot.toml profiles selected for the project by earlier versions, which a module without a selection of
         // its own uses; without any, the default-profiles of robot.toml apply
         var profiles by list<String>()
@@ -56,6 +60,7 @@ class RobotCodePersonalConfiguration(private val project: Project) :
 
     var extraArgs by stringDelegate(PersonalState::extraArgs)
     var languageServerExtraArgs by stringDelegate(PersonalState::languageServerExtraArgs)
+    var languageServerMode by delegate(PersonalState::languageServerMode)
     var profiles by delegate(PersonalState::profiles)
     var disableExtension by delegate(PersonalState::disableExtension)
 

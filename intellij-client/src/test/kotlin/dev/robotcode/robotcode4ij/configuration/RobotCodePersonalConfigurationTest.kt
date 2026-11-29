@@ -4,6 +4,7 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.util.xmlb.XmlSerializer
+import dev.robotcode.robotcode4ij.lsp.LanguageServerMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,7 @@ class RobotCodePersonalConfigurationTest {
         val state = RobotCodePersonalConfiguration.PersonalState().apply {
             extraArgs = "--config \"team settings.toml\""
             languageServerExtraArgs = "--log --log-level INFO"
+            languageServerMode = LanguageServerMode.STDIO
             profiles = mutableListOf("dev", "ci")
             disableExtension = true
             moduleProfiles = mutableListOf(RobotCodePersonalConfiguration.ModuleProfiles().apply {
@@ -44,6 +46,14 @@ class RobotCodePersonalConfigurationTest {
     @Test
     fun disableExtensionIsNotASharedSetting() {
         assertTrue(RobotCodeProjectConfiguration.ProjectState::class.java.methods.none { it.name == "getDisableExtension" })
+    }
+
+    @Test
+    fun theLanguageServerModeIsAPersonalSetting() {
+        val names = RobotCodeProjectConfiguration.ProjectState::class.java.methods.map { it.name }
+
+        assertTrue(names.none { it == "getLanguageServerMode" })
+        assertEquals(LanguageServerMode.AUTOMATIC, RobotCodePersonalConfiguration.PersonalState().languageServerMode)
     }
 
     @Test

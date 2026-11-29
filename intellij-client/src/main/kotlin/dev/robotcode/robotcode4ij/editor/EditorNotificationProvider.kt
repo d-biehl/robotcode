@@ -59,7 +59,7 @@ class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
         val environment = project.robotCodeEnvironment
         val module = RobotCodeModuleWorkspaceFolderStrategy.servingModule(file, project) ?: return null
         val interpreter = environment.interpreterOf(module)
-        val state = environment.state(interpreter)
+        val state = environment.stateOf(module)
         if (project.locationHash in dismissed) {
             return null
         }

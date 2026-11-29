@@ -27,7 +27,8 @@ RobotCode is built on Robot Framework's own parser and developed in close collab
 ## Requirements
 
 - PyCharm or IntelliJ IDEA 2026.1 or newer; IntelliJ IDEA needs its Python plugin. Other IDEs of the IntelliJ Platform with the Python plugin should work as well, but are not tested.
-- A local Python interpreter for the project with Python 3.10 or newer and Robot Framework 5.0 or newer, and Robocop if you want to use it; RobotCode brings its own tools along. Remote interpreters, such as WSL, Docker or SSH, are not supported yet.
+- A Python interpreter for the project with Python 3.10 or newer and Robot Framework 5.0 or newer, and Robocop if you want to use it; RobotCode brings its own tools along. Docker and SSH interpreters are not supported yet.
+- With a WSL interpreter, which needs PyCharm Professional, Python and Robot Framework must be installed in the WSL distribution, and WSL must mount the Windows drives, as it does by default. Robot Framework runs still need a local interpreter.
 - The plugin [LSP4IJ](https://plugins.jetbrains.com/plugin/23257), through which PyCharm talks to RobotCode's language server.
 
 ## Getting Started

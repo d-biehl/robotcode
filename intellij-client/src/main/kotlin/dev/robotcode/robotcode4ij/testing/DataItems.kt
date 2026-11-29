@@ -136,3 +136,15 @@ data class Position(val line: UInt, val character: UInt)
 private val discoverJson = Json { ignoreUnknownKeys = true }
 
 internal fun decodeDiscoverResult(text: String): RobotCodeDiscoverResult = discoverJson.decodeFromString(text)
+
+/**
+ * The result with the `source` of every item mapped by [toIde], as the IDE shows the file; a source that [toIde] does
+ * not map stays as it is.
+ */
+internal fun RobotCodeDiscoverResult.withSources(toIde: (String) -> String?): RobotCodeDiscoverResult {
+    fun mapped(item: RobotCodeTestItem): RobotCodeTestItem = item.copy(
+        source = item.source?.let { toIde(it) ?: it },
+        children = item.children?.map(::mapped)?.toTypedArray()
+    )
+    return copy(items = items?.map(::mapped)?.toTypedArray())
+}

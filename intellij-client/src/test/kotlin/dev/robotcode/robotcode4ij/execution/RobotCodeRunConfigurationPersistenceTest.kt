@@ -249,8 +249,16 @@ class RobotCodeRunConfigurationPersistenceTest : BasePlatformTestCase() {
     }
 
     fun testRemoteInterpretersAreRefused() {
-        assertNotNull(interpreterRefusal(PythonInterpreter(InterpreterKind.REMOTE, "WSL", "/usr/bin/python3")))
+        assertNotNull(interpreterRefusal(PythonInterpreter(InterpreterKind.REMOTE, "Docker", "/usr/bin/python3")))
         assertNull(interpreterRefusal(PythonInterpreter(InterpreterKind.LOCAL, "venv", "/work/.venv/bin/python")))
+    }
+
+    // the language server runs inside the distribution, runs do not yet
+    fun testWslInterpretersAreRefusedForRuns() {
+        val refusal = interpreterRefusal(PythonInterpreter(InterpreterKind.WSL, "WSL", "/usr/bin/python3"))
+
+        assertEquals(interpreterRefusal(PythonInterpreter(InterpreterKind.REMOTE, "Docker", "/usr/bin/python3")), refusal)
+        assertNotNull(refusal)
     }
 
     // the switches of the Robot page bring the roots as -P, so PyCharm's own options stay off

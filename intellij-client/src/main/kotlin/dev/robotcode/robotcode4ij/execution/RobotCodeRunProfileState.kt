@@ -172,7 +172,8 @@ internal fun freeDebugPort(): Int = ServerSocket(0).use { it.localPort }
 
 /** The reason why a run cannot use [interpreter], or null when it can. */
 internal fun interpreterRefusal(interpreter: PythonInterpreter): String? {
-    return if (interpreter.kind == InterpreterKind.REMOTE) RobotCodeBundle.message("run.remoteInterpreter") else null
+    val remote = interpreter.kind == InterpreterKind.REMOTE || interpreter.kind == InterpreterKind.WSL
+    return if (remote) RobotCodeBundle.message("run.remoteInterpreter") else null
 }
 
 @OptIn(ExperimentalUuidApi::class)

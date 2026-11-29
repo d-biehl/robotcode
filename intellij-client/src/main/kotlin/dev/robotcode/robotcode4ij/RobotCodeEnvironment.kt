@@ -4,6 +4,8 @@ import com.intellij.execution.CantRunException
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
+import com.intellij.execution.process.ProcessOutput
+import com.intellij.execution.wsl.WslDistributionManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
@@ -14,6 +16,7 @@ import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.progress.runBlockingCancellable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.modules
+import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.platform.backend.workspace.workspaceModel
@@ -38,9 +41,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.annotations.PropertyKey
 import org.jetbrains.annotations.TestOnly
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.Path
 import kotlin.io.path.exists
+import kotlin.io.path.pathString
 
 /** Whose interpreter a check is about, which its texts name. */
 sealed class InterpreterOwner {
@@ -106,6 +112,27 @@ sealed class EnvironmentResult {
             ownerMessage(owner, "python.robotTooOld", "module.python.robotTooOld", "run.python.robotTooOld", version)
     }
 
+    data class WslDistributionNotInstalled(val distribution: String) : EnvironmentResult() {
+        override fun messageFor(owner: InterpreterOwner) = ownerMessage(
+            owner, "python.wsl.notInstalled", "module.python.wsl.notInstalled", "run.python.wsl.notInstalled",
+            distribution
+        )
+    }
+
+    data class WslBundledFilesNotCopied(val distribution: String) : EnvironmentResult() {
+        override fun messageFor(owner: InterpreterOwner) = ownerMessage(
+            owner, "python.wsl.bundledFiles", "module.python.wsl.bundledFiles", "run.python.wsl.bundledFiles",
+            distribution
+        )
+    }
+
+    // a result of the module or of the run, whose folder the distribution cannot reach, not of the interpreter
+    data class WslFolderNotReachable(val distribution: String) : EnvironmentResult() {
+        override fun messageFor(owner: InterpreterOwner) = ownerMessage(
+            owner, "python.wsl.folder", "module.python.wsl.folder", "run.python.wsl.folder", distribution
+        )
+    }
+
     // a run refuses a remote interpreter before it is checked, with a text of its own
     data object Remote : EnvironmentResult() {
         override fun messageFor(owner: InterpreterOwner) =
@@ -144,7 +171,7 @@ sealed class EnvironmentState {
     }
 }
 
-enum class InterpreterKind { NONE, LOCAL, REMOTE }
+enum class InterpreterKind { NONE, LOCAL, WSL, REMOTE }
 
 /**
  * An interpreter, identified by its kind, the name of its SDK and its home path.
@@ -154,6 +181,7 @@ data class PythonInterpreter(val kind: InterpreterKind, val sdkName: String?, va
 fun pythonInterpreterOf(sdk: Sdk?): PythonInterpreter {
     return when {
         sdk == null -> PythonInterpreter(InterpreterKind.NONE, null, null)
+        wslInterpreterOf(sdk) != null -> PythonInterpreter(InterpreterKind.WSL, sdk.name, sdk.homePath)
         PythonSdkUtil.isRemote(sdk) -> PythonInterpreter(InterpreterKind.REMOTE, sdk.name, sdk.homePath)
         else -> PythonInterpreter(InterpreterKind.LOCAL, sdk.name, sdk.homePath)
     }
@@ -167,12 +195,43 @@ internal fun classifyInterpreter(interpreter: PythonInterpreter): EnvironmentRes
         InterpreterKind.NONE -> EnvironmentResult.NoInterpreter
         // its path is a path on another machine
         InterpreterKind.REMOTE -> EnvironmentResult.Remote
+        // checked inside its distribution
+        InterpreterKind.WSL -> null
         InterpreterKind.LOCAL -> {
             val path = interpreter.homePath
             if (path == null || !Path(path).exists()) EnvironmentResult.PathNotFound(path ?: "") else null
         }
     }
 }
+
+/**
+ * The state of the check of a WSL interpreter of [distribution]: the distribution must be among the [installed] ones,
+ * then [probe] runs the probe inside it, and for a usable interpreter [deploy] must bring RobotCode's bundled files
+ * into the distribution and give the copy's path, or null when that failed.
+ */
+internal fun wslCheckState(
+    distribution: String,
+    installed: List<String>,
+    probe: () -> ProcessOutput,
+    deploy: () -> String?
+): EnvironmentState {
+    if (installed.none { it.equals(distribution, ignoreCase = true) }) {
+        return EnvironmentState.Checked(EnvironmentResult.WslDistributionNotInstalled(distribution))
+    }
+    val state = probeState(probe())
+    if (!state.isUsable) {
+        return state
+    }
+    deploy() ?: return EnvironmentState.Checked(EnvironmentResult.WslBundledFilesNotCopied(distribution))
+    return state
+}
+
+/** What the check of a usable WSL interpreter found: where the Windows drives are mounted, and the bundled copy. */
+internal data class WslSetup(val mountRoot: String, val bundledPath: String)
+
+// deployments into one distribution run one at a time, also from several projects
+private val wslDeployLocks = ConcurrentHashMap<String, Any>()
+
 
 /**
  * The states of the interpreters and their checks: at most one check per interpreter runs at a time, on [scope].
@@ -314,6 +373,9 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
         val TOPIC = Topic(RobotCodeEnvironmentListener::class.java, Topic.BroadcastDirection.NONE)
 
         const val PROBE_TIMEOUT_MILLIS = 30_000
+
+        // a first deployment extracts the bundled files, reading the zip file through the drive mount
+        const val DEPLOY_TIMEOUT_MILLIS = 120_000
     }
 
     internal val checks = EnvironmentChecks(scope, ::runCheck) { interpreter, state ->
@@ -337,10 +399,14 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
 
     private val watching = AtomicBoolean(false)
 
+    // what the check of each usable WSL interpreter found
+    private val wslSetups = ConcurrentHashMap<PythonInterpreter, WslSetup>()
+
     // without [interpreterKnown], as before the startup activity watches the workspace model
     @TestOnly
     internal fun resetForTests(interpreterKnown: Boolean = true) {
         checks.clear()
+        wslSetups.clear()
         isRobotProject = false
         synchronized(lock) {
             lastModules = if (interpreterKnown) moduleSnapshots() else null
@@ -350,8 +416,33 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
     /** The interpreter of [module], its own or the inherited one, which the language server of the module uses. */
     fun interpreterOf(module: Module): PythonInterpreter = pythonInterpreterOf(PythonSdkUtil.findPythonSdk(module))
 
-    /** The state of the interpreter of [module]; modules with the same interpreter share its check. */
-    fun stateOf(module: Module): EnvironmentState = checks.state(interpreterOf(module))
+    /**
+     * The state of the interpreter of [module]; modules with the same interpreter share its check. For a usable WSL
+     * interpreter, it is the result that the module's folder cannot be reached from the interpreter's distribution when
+     * that is so, which concerns this module only.
+     */
+    fun stateOf(module: Module): EnvironmentState {
+        val interpreter = interpreterOf(module)
+        val state = checks.state(interpreter)
+        if (interpreter.kind != InterpreterKind.WSL || !state.isUsable) {
+            return state
+        }
+        val wsl = wslInterpreterOf(PythonSdkUtil.findPythonSdk(module)) ?: return state
+        val mountRoot = wslSetups[interpreter]?.mountRoot ?: return state
+        val folder = moduleFolder(module) ?: return state
+        if (wslPathMapperOf(folder, wsl, mountRoot).toWsl(folder) != null) {
+            return state
+        }
+        return EnvironmentState.Checked(EnvironmentResult.WslFolderNotReachable(wsl.distribution.msId))
+    }
+
+    /** What the check of the WSL interpreter [interpreter] found, once it found the interpreter usable. */
+    internal fun wslSetupOf(interpreter: PythonInterpreter): WslSetup? = wslSetups[interpreter]
+
+    @TestOnly
+    internal fun setWslSetup(interpreter: PythonInterpreter, setup: WslSetup) {
+        wslSetups[interpreter] = setup
+    }
 
     fun state(interpreter: PythonInterpreter): EnvironmentState = checks.state(interpreter)
 
@@ -545,6 +636,9 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
 
     private suspend fun runCheck(interpreter: PythonInterpreter): EnvironmentState {
         classifyInterpreter(interpreter)?.let { return EnvironmentState.Checked(it) }
+        if (interpreter.kind == InterpreterKind.WSL) {
+            return runWslCheck(interpreter)
+        }
 
         val commandLine = GeneralCommandLine(interpreter.homePath!!, "-u", "-X", "utf8", "-c", PROBE_SNIPPET)
             .withCharset(Charsets.UTF_8)
@@ -568,6 +662,87 @@ class RobotCodeEnvironment(private val project: Project, private val scope: Coro
             thisLogger().info("Checked the Python interpreter ${interpreter.homePath}: $state")
         }
         return state
+    }
+
+    private suspend fun runWslCheck(interpreter: PythonInterpreter): EnvironmentState {
+        val sdk = interpreter.sdkName?.let { ProjectJdkTable.getInstance().findJdk(it) }
+        val wsl = wslInterpreterOf(sdk) ?: return EnvironmentState.Checked(EnvironmentResult.Remote)
+        val distribution = wsl.distribution.msId
+        val described = "the WSL interpreter ${wsl.interpreterPath} in $distribution"
+        return withContext(Dispatchers.IO) {
+            var setup: WslSetup? = null
+            val installed = WslDistributionManager.getInstance().installedDistributions.map { it.msId }
+            var output: ProcessOutput? = null
+            val state = try {
+                wslCheckState(
+                    distribution,
+                    installed,
+                    probe = {
+                        val command = listOf(wsl.interpreterPath, "-u", "-X", "utf8", "-c", PROBE_SNIPPET)
+                        val commandLine = wslCommandLine(wsl.distribution, command, null, project)
+                        CapturingProcessHandler(commandLine).runProcess(PROBE_TIMEOUT_MILLIS, true).also { output = it }
+                    },
+                    deploy = {
+                        val mountRoot = wsl.distribution.mntRoot
+                        deployBundledFiles(wsl, mountRoot)?.also { setup = WslSetup(mountRoot, it) }
+                    }
+                )
+            } catch (e: ExecutionException) {
+                thisLogger().warn("The check of $described could not start", e)
+                return@withContext EnvironmentState.Failed(RobotCodeBundle.message("python.check.notStarted"))
+            }
+            if (state.isUsable) {
+                setup?.let { wslSetups[interpreter] = it }
+            } else if (state is EnvironmentState.Failed) {
+                thisLogger().warn(
+                    "The check of $described failed\nexit code: ${output?.exitCode}, timeout: ${output?.isTimeout}\n" +
+                        "stdout: ${output?.stdout}\nstderr: ${output?.stderr}"
+                )
+            }
+            thisLogger().info("Checked $described: $state")
+            state
+        }
+    }
+
+    /**
+     * Deploys the bundled folder into the distribution of [wsl], whose Windows drives lie below [mountRoot], as the
+     * copy of this plugin version, and gives the copy's path, or null when that failed.
+     */
+    private fun deployBundledFiles(wsl: WslInterpreter, mountRoot: String): String? {
+        // TODO: replace with EelServerDeploymentUtils.findOrDeployServer once 2026.3 is the minimum version
+        val distribution = wsl.distribution.msId
+        val zip = try {
+            bundledZip()
+        } catch (e: IOException) {
+            thisLogger().warn("Packing RobotCode's bundled files failed", e)
+            return null
+        }
+        val zipInWsl = wslPathMapperOf("", wsl, mountRoot).toWsl(zip.pathString) ?: run {
+            thisLogger().warn("The WSL distribution $distribution does not mount the drive of $zip")
+            return null
+        }
+        val command = listOf(
+            wsl.interpreterPath, "-u", "-X", "utf8", "-c", DEPLOY_SNIPPET, zipInWsl, WSL_BUNDLED_ROOT,
+            RobotCodeHelpers.versionFolder
+        )
+        val commandLine = wslCommandLine(wsl.distribution, command, null, project)
+        val output = synchronized(wslDeployLocks.computeIfAbsent(distribution) { Any() }) {
+            CapturingProcessHandler(commandLine).runProcess(DEPLOY_TIMEOUT_MILLIS, true)
+        }
+        if (output.isTimeout) {
+            thisLogger().warn(
+                "Deploying RobotCode's bundled files into $distribution did not end within " +
+                    "${DEPLOY_TIMEOUT_MILLIS / 1000} seconds\nstderr: ${output.stderr}"
+            )
+            return null
+        }
+        return deployedPath(output) ?: run {
+            thisLogger().warn(
+                "Deploying RobotCode's bundled files into $distribution failed\n" +
+                    "exit code: ${output.exitCode}\nstderr: ${output.stderr}"
+            )
+            null
+        }
     }
 }
 

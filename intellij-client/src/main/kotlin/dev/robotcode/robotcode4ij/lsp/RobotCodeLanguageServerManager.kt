@@ -241,7 +241,7 @@ class RobotCodeLanguageServerManager(private val project: Project, private val s
     private fun startModule(module: Module) {
         val environment = project.robotCodeEnvironment
         val interpreter = environment.interpreterOf(module)
-        val state = environment.state(interpreter)
+        val state = environment.stateOf(module)
         if (state == EnvironmentState.Unknown) {
             environment.requestCheck(interpreter)
             return

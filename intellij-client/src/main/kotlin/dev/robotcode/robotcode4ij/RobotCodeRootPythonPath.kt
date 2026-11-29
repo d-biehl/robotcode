@@ -43,9 +43,19 @@ internal fun Project.rootPythonPath(
         return emptyList()
     }
     // called from LSP4IJ's threads, the restart manager and the start of runs and discoveries
-    return runReadActionBlocking {
-        (module ?: firstModule)?.let { rootPythonPath(it, state) }.orEmpty()
+    val (target, entries) = runReadActionBlocking {
+        val target = module ?: firstModule
+        target to target?.let { rootPythonPath(it, state) }.orEmpty()
     }
+    return wslPythonPathEntries(entries, target?.let { wslPathMapperOf(it) })
+}
+
+/**
+ * The Python path [entries] as the paths inside the distribution of [mapper], for a module with a WSL interpreter,
+ * without the entries that the distribution cannot reach; without a [mapper], the [entries] as they are.
+ */
+internal fun wslPythonPathEntries(entries: List<String>, mapper: WslPathMapper?): List<String> {
+    return if (mapper == null) entries else entries.mapNotNull { mapper.toWsl(it) }
 }
 
 /**

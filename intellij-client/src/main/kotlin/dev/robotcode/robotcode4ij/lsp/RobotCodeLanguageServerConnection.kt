@@ -56,6 +56,44 @@ internal fun acceptLanguageServer(
     }
 }
 
+/** A port that is free on 127.0.0.1 now, for a language server that listens in TCP mode. */
+internal fun freeLanguageServerPort(): Int = createLanguageServerListener().use { it.localPort }
+
+/**
+ * Connects to the language server that listens on [port] of 127.0.0.1, trying again until it listens.
+ *
+ * Between tries, [exitCode] tells whether the server process is gone: it returns the exit code then, and `null` while
+ * the process runs. A process that cannot be reached within [timeout] is ended with [endProcess], and the start fails
+ * with [timeoutMessage] for the limit in seconds.
+ */
+internal fun connectToLanguageServer(
+    port: Int,
+    exitCode: () -> Int?,
+    endProcess: () -> Unit,
+    timeoutMessage: (seconds: String) -> String,
+    timeout: Duration = 60.seconds,
+    pollInterval: Duration = 200.milliseconds,
+    connect: (Int) -> Socket = { Socket(InetAddress.getByName("127.0.0.1"), it) }
+): Socket {
+    val start = System.nanoTime()
+    while (true) {
+        try {
+            return connect(port)
+        } catch (_: IOException) {
+        }
+
+        exitCode()?.let {
+            throw CannotStartProcessException(RobotCodeBundle.message("languageServer.start.exited", it.toString()))
+        }
+
+        if (System.nanoTime() - start >= timeout.inWholeNanoseconds) {
+            endProcess()
+            throw CannotStartProcessException(timeoutMessage(timeout.inWholeSeconds.toString()))
+        }
+        Thread.sleep(pollInterval.inWholeMilliseconds)
+    }
+}
+
 /**
  * Passes each line of [input] that is not blank to [sink] until the stream ends.
  */

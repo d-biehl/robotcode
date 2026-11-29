@@ -31,7 +31,7 @@ When you create, change or delete a `robot.toml`, `.robot.toml`, `pyproject.toml
 | Debug | **Launch wrapper**, and **Output messages**, **Output log** and **Output timestamps** of runs and debug sessions; **Attach Python**, with which debug runs also stop at Python breakpoints in libraries, see [Debugging](/guides/pycharm/debugging/#debugging-the-python-code-of-libraries). |
 | Analysis | **Diagnostic mode**, **Progress mode**, **Find unused references**, **References code lens**, **File check interval**, and the groups **Cache**, **Robot**, **Diagnostic Modifiers**, **Workspace** and **Experimental**. |
 | Robocop | **Enabled**, **Config file**, **Ignore Git dir** and **Ignore file config** for Robocop. |
-| Language Server | **Extra args** for the language server, for example `--log --log-level DEBUG`. |
+| Language Server | **Mode**, how RobotCode connects to the language server of each module: **Automatic** uses a socket with a local interpreter and TCP with a WSL interpreter; choose **stdio** when the localhost forwarding of WSL is off. **Extra args** for the language server, for example `--log --log-level DEBUG`. |
 
 <ThemeImage
   folder="pycharm"
@@ -49,7 +49,7 @@ Applying a change restarts the language server or reads the tests again only whe
 
 RobotCode runs its language server and its tools with the Python interpreter of the project. In a project with several modules, each module is a Robot Framework project of its own, as each workspace folder is in VS Code: its language server, its test discovery and its configuration profiles use the module's interpreter and run in the module's folder, so that the module's `robot.toml` and roots apply. A run from the gutter or a context menu runs in the module of what it runs, see [Running Tests](/guides/pycharm/running-tests/#run-configurations). Runs use the interpreter of their run configuration, by default that of its module. Choose it under **Settings | Python | Interpreter**, or with **Tools | RobotCode | Configure Python Interpreter...**. RobotCode brings its own tools along, so the interpreter needs only Python 3.10 or newer with Robot Framework 5.0 or newer, and Robocop if you want to use it.
 
-RobotCode checks the interpreter in the background when the project opens; the IDE stays usable meanwhile, and a run started before the result waits for it with a progress that you can cancel. When an interpreter does not fit, the Robot Framework files of its modules show a banner that names the problem: no interpreter is configured, it does not exist, Python is older than 3.10, Robot Framework is missing or older than 5.0, it is a remote interpreter, or the check itself failed.
+RobotCode checks the interpreter in the background when the project opens; the IDE stays usable meanwhile, and a run started before the result waits for it with a progress that you can cancel. When an interpreter does not fit, the Robot Framework files of its modules show a banner that names the problem: no interpreter is configured, it does not exist, Python is older than 3.10, Robot Framework is missing or older than 5.0, it is a Docker or SSH interpreter, the WSL distribution of the interpreter is not installed or RobotCode cannot copy its bundled files into it, the module's folder cannot be reached from that distribution, or the check itself failed.
 
 <ThemeImage
   folder="pycharm"
@@ -59,7 +59,7 @@ RobotCode checks the interpreter in the background when the project opens; the I
 
 The banner offers **Configure Python Interpreter...**, **Retry**, which checks the interpreter again after you installed Robot Framework, and **Disable RobotCode for This Project**. Until the interpreter fits, the status bar widget shows an error while such a file is selected, and the language server and the test discovery of its module do not run, so its files show no run markers. Choosing another interpreter for a module restarts the language server and the test discovery of that module by itself.
 
-Remote interpreters, such as WSL, Docker or SSH, are not supported yet; RobotCode needs a local interpreter for the project and for runs.
+WSL interpreters work for the editor features and the test discovery: the language server and the discovery of a module with a WSL interpreter run inside the interpreter's distribution, with a copy of RobotCode's bundled tools that RobotCode keeps in `~/.cache/robotcode/intellij` inside the distribution and copies through the distribution's mount of the Windows drives. This holds for an interpreter added with **Add Interpreter | On WSL...** and, from PyCharm 2026.3 on, for a Python of the distribution chosen with **Add Local Interpreter** as `\\wsl.localhost\<distribution>\...`. WSL interpreters need PyCharm Professional, because the free mode of PyCharm offers none. Robot Framework runs still need a local interpreter, and Docker and SSH interpreters are not supported yet. In a project inside WSL whose path contains a space, diagnostics don't appear yet, because LSP4IJ cannot map such paths back to their files.
 
 ## Configuration profiles
 

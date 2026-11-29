@@ -1,7 +1,9 @@
 package dev.robotcode.robotcode4ij
 
 import com.intellij.execution.CantRunException
+import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
@@ -11,6 +13,7 @@ import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.util.messages.Topic
+import com.jetbrains.python.sdk.PythonSdkUtil
 import dev.robotcode.robotcode4ij.configuration.RobotCodePersonalConfiguration
 import dev.robotcode.robotcode4ij.lsp.langServerManager
 import dev.robotcode.robotcode4ij.testing.testManger
@@ -37,6 +40,13 @@ class RobotCodeHelpers {
         val bundledPath: Path = basePath.resolve("bundled")
         val toolPath: Path = bundledPath.resolve("tool")
         val robotCodePath: Path = toolPath.resolve("robotcode")
+
+        /** The plugin's version as a folder name, from the descriptor that the plugin's class loader holds. */
+        val versionFolder: String by lazy {
+            val loader = RobotCodeHelpers::class.java.classLoader as? PluginAwareClassLoader
+            val version = loader?.pluginDescriptor?.version
+            (version ?: "unknown").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        }
     }
 }
 
@@ -94,9 +104,10 @@ internal fun moduleFolder(module: Module): String? {
 }
 
 /**
- * The command line of a `robotcode` command, with the interpreter of [module] in its folder and, without [profiles],
- * the profiles selected for [module]; without [module], with those of the project's first module. It throws
- * [CantRunException] with the text of the result when that interpreter is not usable.
+ * The command line of a `robotcode` command, with the interpreter of [module] in its folder, inside its distribution
+ * for a WSL interpreter, and, without [profiles], the profiles selected for [module]; without [module], with those of
+ * the project's first module. It throws [CantRunException] with the text of the result when that interpreter is not
+ * usable.
  */
 fun Project.buildRobotCodeCommandLine(
     args: Array<String> = arrayOf(),
@@ -110,24 +121,40 @@ fun Project.buildRobotCodeCommandLine(
     val target = module ?: firstModule ?: throw CantRunException(EnvironmentResult.NoInterpreter.message)
     val environment = robotCodeEnvironment
     val interpreter = environment.interpreterOf(target)
-    val state = environment.state(interpreter)
+    val state = environment.stateOf(target)
     if (!state.isUsable) {
         throw CantRunException(state.messageFor(environment.ownerOf(target)))
     }
     val selected = profiles?.toList() ?: RobotCodePersonalConfiguration.getInstance(this).profilesOf(target)
+    val arguments = robotCodeArguments(extraArgs.toList(), format, noColor, noPager, selected, args.toList())
+    val folder = moduleFolder(target) ?: this.basePath
 
-    val commandLine = GeneralCommandLine(
+    val sdk = PythonSdkUtil.findPythonSdk(target)
+    val wsl = if (interpreter.kind == InterpreterKind.WSL) wslInterpreterOf(sdk) else null
+    val mapper = wslPathMapperOf(target)
+    if (wsl != null && mapper != null) {
+        val notCopied = EnvironmentResult.WslBundledFilesNotCopied(wsl.distribution.msId)
+        val copy = environment.wslSetupOf(interpreter)?.bundledPath
+            ?: throw CantRunException(notCopied.messageFor(environment.ownerOf(target)))
+        val command = listOf(wsl.interpreterPath) +
+            wslRobotCodeArguments("$copy/tool/robotcode", mapper.pathMappingOptions, arguments)
+        return try {
+            wslCommandLine(wsl.distribution, command, folder, this)
+        } catch (e: CantRunException) {
+            throw e
+        } catch (e: ExecutionException) {
+            throw CantRunException(e.message ?: e.javaClass.simpleName, e)
+        }
+    }
+
+    return GeneralCommandLine(
         interpreter.homePath,
         "-u",
         "-X",
         "utf8",
         RobotCodeHelpers.robotCodePath.pathString,
-        *robotCodeArguments(
-            extraArgs.toList(), format, noColor, noPager, selected, args.toList()
-        ).toTypedArray()
-    ).withWorkDirectory(moduleFolder(target) ?: this.basePath).withCharset(Charsets.UTF_8)
-
-    return commandLine
+        *arguments.toTypedArray()
+    ).withWorkDirectory(folder).withCharset(Charsets.UTF_8)
 }
 
 /**

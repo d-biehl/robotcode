@@ -90,7 +90,7 @@ internal fun Project.robotCodeWidgetContent(module: Module?): WidgetContent {
     val interpreter = shown?.let { environment.interpreterOf(it) } ?: pythonInterpreterOf(null)
     return widgetContent(
         isRobotCodeDisabled,
-        environment.state(interpreter),
+        shown?.let { environment.stateOf(it) } ?: environment.state(interpreter),
         robotCodeProjectInfo.infoOf(module),
         RobotCodePersonalConfiguration.getInstance(this).profilesOf(shown),
         interpreter.homePath,
