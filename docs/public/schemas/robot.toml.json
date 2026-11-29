@@ -553,11 +553,11 @@
       "markdownDescription": "Condition to evaluate.",
       "properties": {
         "if": {
-          "description": "Condition to evaluate. This must be a Python \"eval\" expression.\nFor security reasons, only certain expressions and functions are allowed.\n\nExamples:\n```toml\nif = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nif = \"platform.system() == 'Linux'\"\n```\n\nsee also `expr` for allowed global names.\n",
+          "description": "Condition to evaluate. This must be a Python \"eval\" expression.\nOnly certain names are available, to keep expressions simple queries.\nThis is not a sandbox: like the rest of the project, the configuration must come from a trusted source.\n\nExamples:\n```toml\nif = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nif = \"platform.system() == 'Linux'\"\n```\n\nsee also `expr` for allowed global names.\n",
           "examples": [
             "if = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nif = \"platform.system() == 'Linux'\""
           ],
-          "markdownDescription": "Condition to evaluate. This must be a Python \"eval\" expression.\nFor security reasons, only certain expressions and functions are allowed.\n\nExamples:\n```toml\nif = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nif = \"platform.system() == 'Linux'\"\n```\n\nsee also `expr` for allowed global names.\n",
+          "markdownDescription": "Condition to evaluate. This must be a Python \"eval\" expression.\nOnly certain names are available, to keep expressions simple queries.\nThis is not a sandbox: like the rest of the project, the configuration must come from a trusted source.\n\nExamples:\n```toml\nif = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nif = \"platform.system() == 'Linux'\"\n```\n\nsee also `expr` for allowed global names.\n",
           "title": "If",
           "type": "string",
           "x-taplo": {
@@ -9539,11 +9539,11 @@
       "markdownDescription": "Expression to evaluate to a string.",
       "properties": {
         "expr": {
-          "description": "Expression to evaluate. This must be a Python \"eval\" expression.\nFor security reasons, only certain expressions and functions are allowed.\n\nExamples:\n```toml\nexpr = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nexpr = \"platform.system() == 'Linux'\"\nexpr = \"Path.cwd() / 'app'\"\n```\n\nAllowed global names (the name and the corresponding python module/name):\n\n- `environ` -> os.environ\n- `re` -> re\n- `platform` -> platform\n- `datetime` -> datetime.datetime\n- `date` -> datetime.date\n- `time` -> datetime.time\n- `timedelta` -> datetime.timedelta\n- `timezone` -> datetime.timezone\n- `Path` -> pathlib.Path\n",
+          "description": "Expression to evaluate. This must be a Python \"eval\" expression.\nOnly certain names are available, to keep expressions simple queries.\nThis is not a sandbox: like the rest of the project, the configuration must come from a trusted source.\n\nExamples:\n```toml\nexpr = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nexpr = \"platform.system() == 'Linux'\"\nexpr = \"Path.cwd() / 'app'\"\n```\n\nAllowed global names (the name and the corresponding python module/name):\n\n- `environ` -> os.environ\n- `re` -> re\n- `platform` -> platform\n- `datetime` -> datetime.datetime\n- `date` -> datetime.date\n- `time` -> datetime.time\n- `timedelta` -> datetime.timedelta\n- `timezone` -> datetime.timezone\n- `Path` -> pathlib.Path\n",
           "examples": [
             "expr = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nexpr = \"platform.system() == 'Linux'\"\nexpr = \"Path.cwd() / 'app'\""
           ],
-          "markdownDescription": "Expression to evaluate. This must be a Python \"eval\" expression.\nFor security reasons, only certain expressions and functions are allowed.\n\nExamples:\n```toml\nexpr = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nexpr = \"platform.system() == 'Linux'\"\nexpr = \"Path.cwd() / 'app'\"\n```\n\nAllowed global names (the name and the corresponding python module/name):\n\n- `environ` -> os.environ\n- `re` -> re\n- `platform` -> platform\n- `datetime` -> datetime.datetime\n- `date` -> datetime.date\n- `time` -> datetime.time\n- `timedelta` -> datetime.timedelta\n- `timezone` -> datetime.timezone\n- `Path` -> pathlib.Path\n",
+          "markdownDescription": "Expression to evaluate. This must be a Python \"eval\" expression.\nOnly certain names are available, to keep expressions simple queries.\nThis is not a sandbox: like the rest of the project, the configuration must come from a trusted source.\n\nExamples:\n```toml\nexpr = \"re.match(r'^\\d+$', environ.get('TEST_VAR', ''))\"\nexpr = \"platform.system() == 'Linux'\"\nexpr = \"Path.cwd() / 'app'\"\n```\n\nAllowed global names (the name and the corresponding python module/name):\n\n- `environ` -> os.environ\n- `re` -> re\n- `platform` -> platform\n- `datetime` -> datetime.datetime\n- `date` -> datetime.date\n- `time` -> datetime.time\n- `timedelta` -> datetime.timedelta\n- `timezone` -> datetime.timezone\n- `Path` -> pathlib.Path\n",
           "title": "Expr",
           "type": "string",
           "x-taplo": {

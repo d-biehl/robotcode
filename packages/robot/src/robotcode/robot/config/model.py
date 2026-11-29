@@ -127,7 +127,8 @@ class Expression:
     expr: str = field(
         description="""\
             Expression to evaluate. This must be a Python "eval" expression.
-            For security reasons, only certain expressions and functions are allowed.
+            Only certain names are available, to keep expressions simple queries.
+            This is not a sandbox: like the rest of the project, the configuration must come from a trusted source.
 
             Examples:
             ```toml
@@ -180,7 +181,8 @@ class Condition:
     if_: str = field(
         description="""\
             Condition to evaluate. This must be a Python "eval" expression.
-            For security reasons, only certain expressions and functions are allowed.
+            Only certain names are available, to keep expressions simple queries.
+            This is not a sandbox: like the rest of the project, the configuration must come from a trusted source.
 
             Examples:
             ```toml
