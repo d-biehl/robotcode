@@ -41,6 +41,8 @@ See proposal.md for the problem. Verified facts:
 - from 6.1 on, a section header token of type `INVALID_HEADER`;
 - before 6.1, a `FATAL_ERROR` token.
 
+It looks only at the section headers and the statements directly in a section, where the lexer puts these tokens. It doesn't walk the bodies of keywords and tests, which every model doc build would otherwise pay for (found in review).
+
 It stores it in a new field of `ResourceDoc`, `import_error: Optional[Error]`, with the message `Error in file '<source>' on line <lineno>: <token error>` and that source and line. The field goes into the disk cache with the doc, so a cached doc keeps it.
 
 Alternatives considered:
@@ -50,9 +52,27 @@ Alternatives considered:
 
 ### D2: The resolver fails the import
 
-`_import_resource` raises `DataError(import_error.message)` when the doc has an `import_error`, before it creates the entry. `_dispatch_import` then reports it at the import with `ResourceImportFailed` and records the failed import. No entry means none of the file's keywords, variables or imports, and no `ResourceEmpty`. An import of such a file from another resource file is reported at the importing file's import with `ImportContainsErrors`, as any failed import there.
+`_import_resource` raises `DataError(import_error.message)` when the doc has an `import_error`. `_dispatch_import` then reports it at the import with `ResourceImportFailed` and records the failed import. Neither `_resources` nor the scope get the entry, which means none of the file's keywords, variables or imports, and no `ResourceEmpty`. An import of such a file from another resource file is reported at the importing file's import with `ImportContainsErrors`, as any failed import there.
 
-Alternative considered: report the error but keep the entry. That would keep offering keywords that Robot Framework doesn't import.
+The check comes after the circular self-import check. A refused resource file that imports itself through another file then gets the circular-import information in itself, as before, and not `ImportContainsErrors` for its own header (found in review).
+
+The import keeps its entry in `_import_entries`, so going to the definition of the import and hovering over it still lead to the file that has to be fixed. `get_imported_resource_libdoc` and the references read `_import_entries`; the keyword lookup reads `_resources` (found in review).
+
+Alternative considered: report the error but keep the entry in `_resources`. That would keep offering keywords that Robot Framework doesn't import.
+
+### D3: Docs built from a suite model have their own cache key
+
+`get_libdoc_from_model` gets `suite_model`. `NamespaceBuilder` passes `True` for every document type except `RESOURCE`, and the in-memory and disk caches of model docs then use the key `<source>` plus a suffix. The resource import (`get_resource_doc_from_document`) and the namespace of a resource file keep the key `<source>`. `remove_cached_resource_docs` removes both keys.
+
+Without this, the doc of a `.robot` file analysed as a suite, built from the suite model where `*** Tasks ***` is valid, was stored under the same key and then read by the resource import. The import was accepted whenever the file had been analysed first (found in review, reproduced with `robotcode analyze code`). The suffix keeps one entry per model kind, so neither kind is parsed more often than today.
+
+Alternatives considered:
+- The resource import checks the resource model itself and the doc doesn't store `import_error`. Every resource import would then parse its file once per session, also when its doc comes from the disk cache.
+- Suites don't store their own doc in the cache. Every namespace build of a suite would then build its doc again.
+
+### D4: A fixed resource file is noticed
+
+`FailedImport` stores the normalized path its file was found at (`source`, `None` when not found; `found` becomes a property of it). `Namespace._on_resources_changed` and the language server's `_on_resources_changed` (`parts/diagnostics.py`) also match the changed resource against the sources of the failed imports. So when the refused file is edited, its importers are analysed again. Before, both only looked at the imported resources, which a refused file is not one of (found in review, reproduced in the language server).
 
 ## Risks / Trade-offs
 

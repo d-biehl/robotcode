@@ -22,4 +22,24 @@ A `Resource` import of a file that Robot Framework refuses to import because of 
 
 #### Scenario: The resource file itself
 - **WHEN** `unknownheader.resource` is analysed itself
-- **THEN** it reports `InvalidHeader` for `*** Foo ***` as before, and nothing more
+- **THEN** it gets no diagnostic with Robot Framework's import message (`Error in file …`) and none with the code `ResourceImportFailed`; its own diagnostics are not changed by this requirement
+
+#### Scenario: Resource file analysed as a suite first
+- **WHEN** `withtasks.robot` was analysed as a suite before a suite with `Resource    withtasks.robot` is analysed
+- **THEN** the import is reported with the code `ResourceImportFailed`, as when it is analysed first
+
+#### Scenario: Resource file fixed
+- **WHEN** a suite reported `Resource    withtasks.robot` with `ResourceImportFailed`, and the `*** Tasks ***` section is then removed from `withtasks.robot`
+- **THEN** the suite is analysed again and reports neither `ResourceImportFailed` for the import nor `KeywordNotFound` for `Task Keyword`
+
+#### Scenario: Imported through another resource file
+- **WHEN** a suite has `Resource    mid.resource`, and `mid.resource` imports `withtasks.robot`
+- **THEN** the suite's import of `mid.resource` is reported with the code `ImportContainsErrors`
+
+#### Scenario: Going to the refused file
+- **WHEN** the user goes to the definition of `withtasks.robot` in `Resource    withtasks.robot`, or hovers over it
+- **THEN** it leads to and describes `withtasks.robot`, as for an import that works
+
+#### Scenario: Refused resource file that imports itself
+- **WHEN** `cycle.resource` has a `*** Test Cases ***` section and imports `helpers.resource`, which imports `cycle.resource`, and `cycle.resource` is analysed itself
+- **THEN** its import of `helpers.resource` is not reported with `ImportContainsErrors`
