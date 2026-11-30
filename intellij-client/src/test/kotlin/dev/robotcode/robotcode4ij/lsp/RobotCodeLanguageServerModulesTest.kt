@@ -16,7 +16,7 @@ import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettingsMapper
 import dev.robotcode.robotcode4ij.robotCodeEnvironment
 import java.io.File
 import java.net.URI
-import kotlin.io.path.Path
+import java.nio.file.Path
 
 /** The language server of a module: what it gets at start, with real modules. */
 class RobotCodeLanguageServerModulesTest : HeavyPlatformTestCase() {
@@ -69,7 +69,7 @@ class RobotCodeLanguageServerModulesTest : HeavyPlatformTestCase() {
         assertEquals(folderB.canonicalPath, File(commandLine.workDirectory.path).canonicalPath)
         assertEquals(
             project.getProjectDataPath("robotcode").resolve(RobotCodeServerSettingsMapper.storageFolderName("b")),
-            Path(URI(options["storageUri"].asString).path)
+            Path.of(URI(options["storageUri"].asString))
         )
         assertFalse(options["storageUri"].asString == optionsOfA["storageUri"].asString)
         assertEquals(
@@ -97,7 +97,7 @@ class RobotCodeLanguageServerModulesTest : HeavyPlatformTestCase() {
 
         val options = RobotCodeLanguageServer(project).getInitializationOptions(null) as com.google.gson.JsonObject
 
-        assertEquals(project.getProjectDataPath("robotcode"), Path(URI(options["storageUri"].asString).path))
+        assertEquals(project.getProjectDataPath("robotcode"), Path.of(URI(options["storageUri"].asString)))
     }
 
     fun testAModuleNameBecomesAFolderName() {
