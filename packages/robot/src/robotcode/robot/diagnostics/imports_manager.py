@@ -598,7 +598,9 @@ class LibraryMetaData:
 
     file_infos: Optional[Dict[str, DiskInfo]] = None
 
-    has_errors: bool = False
+    # not compared: a failed load of the same file must not make a stored namespace look outdated;
+    # the cache reads check it explicitly
+    has_errors: bool = field(default=False, compare=False)
 
     @property
     def cache_key(self) -> str:
@@ -1905,7 +1907,9 @@ class ImportsManager:
                 if entry is not None and entry.meta is not None:
                     if entry.meta.has_errors:
                         self._logger.debug(
-                            lambda: f"Saved library spec for {name}{args!r} is not used due to errors in meta data",
+                            lambda: (
+                                f"Saved library spec for {name}{args!r} is not used because its load reported errors"
+                            ),
                             context_name="import",
                         )
                     elif entry.meta == meta:
@@ -2119,8 +2123,16 @@ class ImportsManager:
                 entry = self.data_cache.read_entry(
                     CacheSection.VARIABLES, meta.cache_key_for_args(args), LibraryMetaData, VariablesDoc
                 )
-                if entry is not None and entry.meta == meta:
-                    return entry.data, meta
+                if entry is not None and entry.meta is not None:
+                    if entry.meta.has_errors:
+                        self._logger.debug(
+                            lambda: (
+                                f"Saved variables spec for {name}{args!r} is not used because its load reported errors"
+                            ),
+                            context_name="import",
+                        )
+                    elif entry.meta == meta:
+                        return entry.data, meta
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException as e:
@@ -2160,6 +2172,9 @@ class ImportsManager:
                 ),
                 None,
             )
+
+        if meta is not None:
+            meta.has_errors = bool(result.errors)
 
         self._save_import_cache(CacheSection.VARIABLES, meta, result, "variables", name, args)
 

@@ -10,8 +10,9 @@ beyond it, and the assertions only check "well below the sleep".
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Iterator, List, Optional
+from typing import Any, Callable, Iterator, List, Optional, Tuple, TypeVar
 
 import pytest
 from pytest_mock import MockerFixture
@@ -43,6 +44,8 @@ from robotcode.robot.diagnostics.variable_scope import VariableScope
 from robotcode.robot.utils import RF_VERSION
 
 HANGING_SLEEP = 5
+
+T = TypeVar("T")
 
 
 def _create_imports_manager(
@@ -615,6 +618,162 @@ class TestCachePerArguments:
             next_session.data_cache.close()
 
         assert loads.call_count == 0
+
+
+FILE_MODE_VARIABLES = """\
+from pathlib import Path
+
+
+def get_variables():
+    return {"MODE": Path(__file__).with_name("mode.txt").read_text(encoding="utf-8").strip()}
+"""
+
+CONFIG_LIB = """\
+from pathlib import Path
+
+
+class ConfigLib:
+    def __init__(self):
+        self.config = Path(__file__).with_name("config.txt").read_text(encoding="utf-8")
+
+    def config_keyword(self):
+        pass
+"""
+
+
+class TestFailedLoadIsLoadedAgain:
+    """A load with errors comes from a new load in the next session, not from the disk cache."""
+
+    @staticmethod
+    def _variables(manager: ImportsManager, tmp_path: Path, variables: Path, args: Any = ()) -> VariablesDoc:
+        doc, _ = manager.get_libdoc_for_variables_import_with_meta(
+            str(variables), args, str(tmp_path), sentinel=_Sentinel()
+        )
+        return doc
+
+    @staticmethod
+    def _library(manager: ImportsManager, tmp_path: Path, library: Path) -> LibraryDoc:
+        doc, _ = manager.get_libdoc_for_library_import_with_meta(str(library), (), str(tmp_path), sentinel=_Sentinel())
+        return doc
+
+    @staticmethod
+    def _stored_with_errors(manager: ImportsManager, tmp_path: Path, path: Path, library: bool = False) -> bool:
+        if library:
+            meta = manager.get_library_meta(str(path), str(tmp_path))[0]
+            section, doc_type = CacheSection.LIBRARY, LibraryDoc
+        else:
+            meta = manager.get_variables_meta(str(path), str(tmp_path))[0]
+            section, doc_type = CacheSection.VARIABLES, VariablesDoc
+        assert meta is not None
+        entry = manager.data_cache.read_entry(section, meta.cache_key_for_args(()), LibraryMetaData, doc_type)
+        return entry is not None and entry.meta is not None and entry.meta.has_errors
+
+    @staticmethod
+    def _next_session(tmp_path: Path, mocker: MockerFixture, load: Callable[[ImportsManager], T]) -> Tuple[T, int]:
+        next_session = _create_imports_manager(tmp_path, mocker)
+        loads = mocker.spy(next_session, "_run_in_subprocess")
+        try:
+            result = load(next_session)
+        finally:
+            next_session.data_cache.close()
+        return result, loads.call_count
+
+    def test_variable_file_whose_missing_file_was_created(
+        self, imports_manager: ImportsManager, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        variables = tmp_path / "mode_vars.py"
+        _write_trusted(variables, FILE_MODE_VARIABLES)
+        assert self._variables(imports_manager, tmp_path, variables).errors
+        assert self._stored_with_errors(imports_manager, tmp_path, variables)
+
+        (tmp_path / "mode.txt").write_text("a\n", encoding="utf-8")
+        doc, load_count = self._next_session(tmp_path, mocker, lambda m: self._variables(m, tmp_path, variables))
+
+        assert not doc.errors
+        assert [str(v.value) for v in doc.variables if v.name == "${MODE}"] == ["a"]
+        assert load_count == 1
+
+    def test_variable_file_whose_missing_module_was_installed(
+        self, imports_manager: ImportsManager, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        site = tmp_path / "site"
+        site.mkdir()
+        monkeypatch.syspath_prepend(str(site))
+        module = f"helper_{uuid.uuid4().hex[:8]}"
+        variables = tmp_path / "vars.py"
+        _write_trusted(variables, f"import {module}\n\nA = {module}.VALUE\n")
+        assert self._variables(imports_manager, tmp_path, variables).errors
+        assert self._stored_with_errors(imports_manager, tmp_path, variables)
+
+        (site / f"{module}.py").write_text("VALUE = 1\n", encoding="utf-8")
+        doc, load_count = self._next_session(tmp_path, mocker, lambda m: self._variables(m, tmp_path, variables))
+
+        assert not doc.errors
+        assert load_count == 1
+
+    def test_library_whose_missing_file_was_created(
+        self, imports_manager: ImportsManager, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        library = tmp_path / "ConfigLib.py"
+        _write_trusted(library, CONFIG_LIB)
+        assert self._library(imports_manager, tmp_path, library).errors
+        assert self._stored_with_errors(imports_manager, tmp_path, library, library=True)
+
+        (tmp_path / "config.txt").write_text("x\n", encoding="utf-8")
+        doc, load_count = self._next_session(tmp_path, mocker, lambda m: self._library(m, tmp_path, library))
+
+        assert not doc.errors
+        assert load_count == 1
+
+
+ARGUMENT_MODE_VARIABLES = """\
+def get_variables(mode):
+    if mode == "bad":
+        raise ValueError("unknown mode")
+    return {"MODE": mode}
+"""
+
+
+class TestFailedLoadOfTheSameFile:
+    """A failed load doesn't change the meta a stored namespace is checked against (`validate_namespace_meta`)."""
+
+    def test_variable_file(self, imports_manager: ImportsManager, tmp_path: Path) -> None:
+        variables = tmp_path / "mode_vars.py"
+        _write_trusted(variables, ARGUMENT_MODE_VARIABLES)
+        sentinel = _Sentinel()
+
+        bad_doc, bad_meta = imports_manager.get_libdoc_for_variables_import_with_meta(
+            str(variables), ("bad",), str(tmp_path), sentinel=sentinel
+        )
+        _, good_meta = imports_manager.get_libdoc_for_variables_import_with_meta(
+            str(variables), ("good",), str(tmp_path), sentinel=sentinel
+        )
+
+        assert bad_doc.errors
+        assert bad_meta is not None
+        assert bad_meta.has_errors
+        assert good_meta is not None
+        assert not good_meta.has_errors
+        assert imports_manager.get_cached_variables_meta(good_meta.cache_key) == good_meta
+
+    def test_library(self, imports_manager: ImportsManager, tmp_path: Path) -> None:
+        library = tmp_path / "ModeLib.py"
+        _write_trusted(library, MODE_LIB.replace("self.mode = mode", 'assert mode != "bad"\n        self.mode = mode'))
+        sentinel = _Sentinel()
+
+        bad_doc, bad_meta = imports_manager.get_libdoc_for_library_import_with_meta(
+            str(library), ("bad",), str(tmp_path), sentinel=sentinel
+        )
+        _, good_meta = imports_manager.get_libdoc_for_library_import_with_meta(
+            str(library), ("b",), str(tmp_path), sentinel=sentinel
+        )
+
+        assert bad_doc.errors
+        assert bad_meta is not None
+        assert bad_meta.has_errors
+        assert good_meta is not None
+        assert not good_meta.has_errors
+        assert imports_manager.get_cached_library_meta(good_meta.cache_key) == good_meta
 
 
 class TestImportThatEndsEarly:
