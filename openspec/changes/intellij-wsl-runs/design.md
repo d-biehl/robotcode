@@ -32,6 +32,7 @@ See proposal.md for the motivation. The current state that shapes the approach, 
   - returns a `PythonScriptExecution` of the bundled robotcode's local path (`RobotCodeHelpers.robotCodePath`, below the plugin's `data/bundled` folder, which holds `tool` and `libs`) with `-u -X utf8` and `--no-pager -dp . debug [--no-debug] --tcp <port> … [-- <robot arguments>]`.
 
   A "Files and folders" target puts its paths after `--`. `createProcessHandler(Process, String, TargetEnvironment, TargetedCommandLine)` returns `RobotCodeProcessHandler`. Both runners call `state.execute(executor)` on a background thread.
+- For an interpreter added "On WSL", `WslTargetEnvironment.createProcess` waits with `runBlockingCancellable`, which needs a Job or a progress indicator in the thread (2026.3; PyCharm's own runner starts its states in a coroutine for that). The runners therefore call `state.execute(executor)` with a progress indicator.
 - `RobotCodeRunConfiguration.checkConfiguration` reports the same `interpreterRefusal` as an error in the editor, besides the result of the environment check.
 - The handshake runs in the run's coroutine scope once the handler has started:
   - `connectDebugger` connects to `127.0.0.1:<port>` within the run's connection timeout, and ends a run that does not connect with a console message.
@@ -96,13 +97,13 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 
 ### The path mapping of a run
 
-A run builds its mapper from the usable result of the run's interpreter, which may differ from the module's, and from the UNC form of the run's working directory: the configured one, or else the module's folder. When the mapper has no mapping for the working directory, the run fails before it starts, with the result that the folder cannot be reached from the interpreter's distribution, named for the run configuration as the other results are. Both forms of interpreter, the debugger's path mappings, the Python session's mapping and the event translation use this one mapper. The run also maps the Python path entries of the switches for content and source roots with it, from the unmapped entries, not with the module's mapper that `rootPythonPath` uses, because the run's interpreter may differ from the module's.
+A run builds its mapper from the usable result of the run's interpreter, which may differ from the module's, and from the UNC form of the run's working directory: the configured one, or else the module's folder. When the mapper has no mapping for the working directory, the run fails before it starts, with the result that the folder cannot be reached from the interpreter's distribution, named for the run configuration as the other results are. Both forms of interpreter, the debugger's path mappings, the Python session's mapping and the event translation use this one mapper. The run also passes the Python path entries of the switches for content and source roots from the unmapped entries, as path arguments like the others, not mapped with the module's mapper that `rootPythonPath` uses, because the run's interpreter may differ from the module's: the run's mapper maps them for a WSL Python added as a local interpreter, the target for an interpreter added "On WSL".
 
 ### Paths of an interpreter added "On WSL": the target's own mapping
 
 The script of a WSL run is the tool in the distribution's copy of the bundled folder (`<copy>/tool/robotcode`), whose path the usable result of the run's interpreter keeps. It is already a path inside the distribution, so `buildPythonExecution` passes it as it is, for both forms of interpreter. A local run keeps the bundled robotcode's local path.
 
-Every argument that is a local path, the paths of a "Files and folders" target and any other option that takes a path, is passed as a target value resolved with `getTargetPath`, so the path inside the distribution reaches robotcode. The working directory comes from the base class. Arguments that are not paths, such as test names, stay as they are.
+Every argument that is an absolute local path, the paths of a "Files and folders" target and any other option that takes a path, is passed as a target value resolved with `getTargetPath`, so the path inside the distribution reaches robotcode; a relative path stays relative to the working directory. The working directory comes from the base class. `getTargetPath` resolves only paths below the request's upload roots, which PyCharm registers for the project and the module's content roots, so the run registers an upload root for a path argument or a working directory outside them; the WSL target maps an upload root to the distribution's path without copying. Arguments that are not paths, such as test names, stay as they are.
 
 Alternatives:
 - `PythonModuleExecution` of `robotcode.cli`: needs robotcode installed in the distribution, in a version that may differ from the plugin's.
@@ -126,6 +127,7 @@ Alternatives:
 The run's port, the OS-assigned one that `freeDebugPort()` picks, becomes the target side of a `TargetPortBinding` that `buildPythonExecution` registers on the request. `createProcessHandler` reads the binding's resolved local endpoint from the `TargetEnvironment` and keeps host and port for the handshake, and `connectDebugger` connects to that host instead of `127.0.0.1`. Inside the distribution the debugger keeps listening on `127.0.0.1`.
 - For the local target, the endpoint is `127.0.0.1:<port>`, the address runs use today.
 - For an interpreter added "On WSL", PyCharm's forwarding reaches the debugger, in NAT and in mirrored networking mode.
+  - That forwarding accepts the IDE's connection at once and ends it again while the debugger does not listen yet, often with an abort instead of a close. So a connection that ends before the debugger answers `initialize` is made again, within the run's connection timeout, and the input of a WSL run's connection takes an abort as its end, so that the protocol client does not report it as an error.
 - For a WSL Python added as a local interpreter, the local environment also gives `127.0.0.1:<port>`, and the connection reaches the debugger through WSL's localhost forwarding, as the language server's default connection does. When such a run does not connect, its console message names WSL's localhost forwarding.
 
 Alternatives:
