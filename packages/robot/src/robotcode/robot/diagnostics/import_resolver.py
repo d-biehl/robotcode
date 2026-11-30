@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
+from robot.errors import DataError
 from robotcode.core.lsp.types import (
     Diagnostic,
     DiagnosticRelatedInformation,
@@ -23,7 +24,7 @@ from robotcode.core.lsp.types import (
 )
 from robotcode.core.uri import Uri
 from robotcode.core.utils.logging import LoggingDescriptor
-from robotcode.core.utils.path import file_id, same_file_id
+from robotcode.core.utils.path import file_id, normalized_path, same_file_id
 
 from ..utils import RF_VERSION
 from ..utils.robot_path import ImportNotFoundError
@@ -90,13 +91,18 @@ class FailedImport:
     """An import whose resolution raised or whose library or variables documentation has errors.
 
     `base_dir` and `variables` are what its file or module was looked up with.
-    `found` tells whether that lookup succeeded, so that only loading failed.
+    `source` is the normalized path that lookup found, or `None` when it found nothing.
     """
 
     imp: Import
     base_dir: str
     variables: Dict[str, Any]
-    found: bool
+    source: Optional[str]
+
+    @property
+    def found(self) -> bool:
+        """Whether the lookup found the file or module, so that only loading failed."""
+        return self.source is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,8 +217,10 @@ class ImportResolver:
 
     def _record_failed_import(self, imp: Import, base_dir: str) -> None:
         # _refresh_variables replaces the dict, so the import keeps the variables it was resolved with
-        found = self._imports_manager.find_import_source(imp, base_dir, self._variables) is not None
-        self._failed_imports.append(FailedImport(imp, base_dir, self._variables, found))
+        found = self._imports_manager.find_import_source(imp, base_dir, self._variables)
+        self._failed_imports.append(
+            FailedImport(imp, base_dir, self._variables, str(normalized_path(found)) if found is not None else None)
+        )
 
     def _append_diagnostics(
         self,
@@ -615,6 +623,14 @@ class ImportResolver:
                     code=Error.CIRCULAR_IMPORT,
                 )
             return
+
+        # Robot Framework refuses the file: the import keeps its entry for navigation, but nothing of the file
+        # reaches the scope or the keyword lookup
+        if resource_doc.import_error is not None:
+            entry.import_range = imp.range
+            entry.import_source = imp.source
+            self._import_entries[imp] = entry
+            raise DataError(resource_doc.import_error.message)
 
         # Already imported check
         already_imported = next(

@@ -5,6 +5,8 @@ the legacy path (flag off) and the SemanticModel (flag on).
 """
 
 import itertools
+import os
+import time
 from pathlib import Path
 from typing import Any, Iterator, List, Tuple
 
@@ -18,8 +20,11 @@ from robotcode.core.lsp.types import (
     DiagnosticSeverity,
     InitializedParams,
     InitializeParamsClientInfoType,
+    MarkupContent,
+    Position,
     WorkspaceFolder,
 )
+from robotcode.core.uri import Uri
 from robotcode.core.utils.dataclasses import as_dict
 from robotcode.language_server.common.parts.diagnostics import DiagnosticsMode
 from robotcode.language_server.robotframework.configuration import AnalysisConfig, RobotCodeConfig
@@ -28,6 +33,8 @@ from robotcode.language_server.robotframework.server import RobotLanguageServer
 from robotcode.robot.diagnostics.diagnostics_modifier import DiagnosticsModifier
 from robotcode.robot.diagnostics.imports_manager import ImportsManager
 from robotcode.robot.diagnostics.workspace_config import RobotConfig
+from robotcode.robot.utils import RF_VERSION
+from tests.robotcode.language_server.robotframework.tools import wait_until
 
 _file_counter = itertools.count()
 
@@ -79,13 +86,57 @@ class InitFailLib:
         pass
 """
 
-# the import is on row 1 of the suite
+# the import is on row 1 of the suite, the call on row 5
 SUITE = """\
 *** Settings ***
 {import_line}
 
 *** Test Cases ***
 T
+    {call}
+"""
+
+WITH_TASKS_RESOURCE = """\
+*** Tasks ***
+Some Task
+    No Operation
+
+*** Keywords ***
+Task Keyword
+    No Operation
+"""
+
+ONLY_TESTS_RESOURCE = """\
+*** Test Cases ***
+Some Test
+    No Operation
+"""
+
+UNKNOWN_HEADER_RESOURCE = """\
+*** Foo ***
+bar
+
+*** Keywords ***
+Foo Keyword
+    No Operation
+"""
+
+MID_RESOURCE = """\
+*** Settings ***
+Resource    withtasks.robot
+
+*** Keywords ***
+Mid Keyword
+    No Operation
+"""
+
+# the import of helpers.resource is on row 1
+CYCLE_RESOURCE = """\
+*** Settings ***
+Resource    helpers.resource
+
+*** Test Cases ***
+Some Test
     No Operation
 """
 
@@ -106,6 +157,20 @@ def protocol(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
     Path(files, "lib", "InitDataErrorLib.py").write_text(INIT_DATA_ERROR_LIB, encoding="utf-8")
     Path(files, "lib", "InitFailLib.py").write_text(INIT_FAIL_LIB, encoding="utf-8")
     Path(files, "res", "notres.py").write_text("x = 1\n", encoding="utf-8")
+    Path(files, "res", "withtasks.robot").write_text(WITH_TASKS_RESOURCE, encoding="utf-8")
+    Path(files, "res", "onlytests.robot").write_text(ONLY_TESTS_RESOURCE, encoding="utf-8")
+    Path(files, "res", "unknownheader.resource").write_text(UNKNOWN_HEADER_RESOURCE, encoding="utf-8")
+    Path(files, "res", "fixme.robot").write_text(WITH_TASKS_RESOURCE, encoding="utf-8")
+    Path(files, "res", "mid.resource").write_text(MID_RESOURCE, encoding="utf-8")
+    Path(files, "res", "cycle.resource").write_text(CYCLE_RESOURCE, encoding="utf-8")
+    Path(files, "res", "helpers.resource").write_text(
+        "*** Settings ***\nResource    cycle.resource\n", encoding="utf-8"
+    )
+    # old enough for its doc to be stored in the cache when it is analysed as a suite
+    suite_first = Path(files, "res", "suitefirst.robot")
+    suite_first.write_text(WITH_TASKS_RESOURCE, encoding="utf-8")
+    settled = time.time() - 60
+    os.utime(suite_first, (settled, settled))
 
     protocol = RobotLanguageServerProtocol(RobotLanguageServer())
     protocol._initialize(
@@ -136,14 +201,32 @@ def protocol(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
         protocol._shutdown()
 
 
-def _import_diagnostics(protocol: Any, import_line: str) -> Tuple[List[Diagnostic], Any]:
-    lsp, files, semantic_model = protocol
-    path = Path(files, f"suite_{next(_file_counter)}.robot")
-    path.write_text(SUITE.format(import_line=import_line), encoding="utf-8")
+def _file_diagnostics(protocol: Any, path: Path) -> Tuple[List[Diagnostic], Any]:
+    lsp, _, semantic_model = protocol
     document = lsp.documents.get_or_open_document(path, "robotframework")
     namespace = lsp.documents_cache.get_namespace(document)
     assert (namespace.semantic_model is not None) == semantic_model
-    return [d for d in namespace.diagnostics if d.range.start.line == 1], lsp.documents_cache.get_model(document)
+    return list(namespace.diagnostics), lsp.documents_cache.get_model(document)
+
+
+def _write_suite(protocol: Any, import_line: str, call: str = "No Operation") -> Path:
+    _, files, _ = protocol
+    path = Path(files, f"suite_{next(_file_counter)}.robot")
+    path.write_text(SUITE.format(import_line=import_line, call=call), encoding="utf-8")
+    return path
+
+
+def _suite_diagnostics(protocol: Any, import_line: str, call: str = "No Operation") -> Tuple[List[Diagnostic], Any]:
+    return _file_diagnostics(protocol, _write_suite(protocol, import_line, call))
+
+
+def _import_diagnostics(protocol: Any, import_line: str) -> Tuple[List[Diagnostic], Any]:
+    diagnostics, model = _suite_diagnostics(protocol, import_line)
+    return [d for d in diagnostics if d.range.start.line == 1], model
+
+
+def _on_row(diagnostics: List[Diagnostic], row: int) -> List[Diagnostic]:
+    return [d for d in diagnostics if d.range.start.line == row]
 
 
 def _codes(diagnostics: List[Diagnostic]) -> List[Any]:
@@ -337,6 +420,117 @@ def test_missing_variable_file_in_the_configuration(tmp_path: Path, mocker: Mock
     assert diagnostic.code == "VariablesNotFound"
     assert diagnostic.severity == DiagnosticSeverity.ERROR
     assert diagnostic.message.endswith("Variable file 'missing_vars.py' does not exist.")
+
+
+# --- A resource file that Robot Framework refuses to import ---
+
+needs_rf_61 = pytest.mark.skipif(RF_VERSION < (6, 1), reason="unrecognised headers fail the import from RF 6.1 on")
+before_rf_61 = pytest.mark.skipif(RF_VERSION >= (6, 1), reason="unrecognised headers fail the import from RF 6.1 on")
+
+
+def test_resource_file_with_a_tasks_section_and_keywords(protocol: Any) -> None:
+    diagnostics, _ = _suite_diagnostics(protocol, "Resource    ./res/withtasks.robot", "Task Keyword")
+
+    assert _codes(_on_row(diagnostics, 1)) == ["ResourceImportFailed"]
+    assert _only(_on_row(diagnostics, 1), "ResourceImportFailed").message.endswith(
+        "on line 1: Resource file with 'Tasks' section is invalid."
+    )
+    assert _codes(_on_row(diagnostics, 5)) == ["KeywordNotFound"]
+
+
+def test_resource_file_with_only_test_cases(protocol: Any) -> None:
+    diagnostics, _ = _import_diagnostics(protocol, "Resource    ./res/onlytests.robot")
+
+    assert _codes(diagnostics) == ["ResourceImportFailed"]
+    assert _only(diagnostics, "ResourceImportFailed").message.endswith(
+        "Resource file with 'Test Cases' section is invalid."
+    )
+
+
+@needs_rf_61
+def test_unrecognised_section_header_from_robot_framework_61_on(protocol: Any) -> None:
+    diagnostics, _ = _suite_diagnostics(protocol, "Resource    ./res/unknownheader.resource", "Foo Keyword")
+
+    assert _codes(_on_row(diagnostics, 1)) == ["ResourceImportFailed"]
+    assert "Unrecognized section header '*** Foo ***'" in _only(_on_row(diagnostics, 1), "ResourceImportFailed").message
+    assert _codes(_on_row(diagnostics, 5)) == ["KeywordNotFound"]
+
+
+@before_rf_61
+def test_unrecognised_section_header_before_robot_framework_61(protocol: Any) -> None:
+    diagnostics, _ = _suite_diagnostics(protocol, "Resource    ./res/unknownheader.resource", "Foo Keyword")
+
+    assert _on_row(diagnostics, 1) == []
+    assert _on_row(diagnostics, 5) == []
+
+
+def test_the_resource_file_itself(protocol: Any) -> None:
+    _, files, _ = protocol
+    diagnostics, _ = _file_diagnostics(protocol, Path(files, "res", "unknownheader.resource"))
+
+    assert not [d for d in diagnostics if d.code in ("ResourceImportFailed", "DataError")]
+    assert not [d for d in diagnostics if d.message.startswith("Error in file")]
+
+
+def test_resource_file_analysed_as_a_suite_first(protocol: Any) -> None:
+    _, files, _ = protocol
+    _file_diagnostics(protocol, Path(files, "res", "suitefirst.robot"))
+
+    diagnostics, _ = _import_diagnostics(protocol, "Resource    ./res/suitefirst.robot")
+
+    assert _codes(diagnostics) == ["ResourceImportFailed"]
+
+
+def test_resource_file_fixed(protocol: Any) -> None:
+    lsp, files, _ = protocol
+    suite = lsp.documents.get_or_open_document(
+        _write_suite(protocol, "Resource    ./res/fixme.robot", "Task Keyword"), "robotframework"
+    )
+    assert _codes(lsp.documents_cache.get_namespace(suite).diagnostics) == ["KeywordNotFound", "ResourceImportFailed"]
+
+    resource = lsp.documents.get_or_open_document(Path(files, "res", "fixme.robot"), "robotframework")
+    resource.apply_full_change((resource.version or 0) + 1, "*** Keywords ***\nTask Keyword\n    No Operation\n")
+    lsp.documents.did_change(lsp, resource)
+
+    wait_until(
+        lambda: _codes(lsp.documents_cache.get_namespace(suite).diagnostics) == [],
+        "the suite was not analysed again after the resource file was fixed",
+        timeout=10,
+    )
+
+
+def test_imported_through_another_resource_file(protocol: Any) -> None:
+    diagnostics, _ = _import_diagnostics(protocol, "Resource    ./res/mid.resource")
+
+    assert _codes(diagnostics) == ["ImportContainsErrors"]
+
+
+def test_going_to_the_refused_file(protocol: Any) -> None:
+    lsp, files, _ = protocol
+    suite = lsp.documents.get_or_open_document(
+        _write_suite(protocol, "Resource    ./res/withtasks.robot"), "robotframework"
+    )
+
+    # on the file name in `Resource    ./res/withtasks.robot`
+    position = Position(line=1, character=16)
+
+    definition = lsp.robot_goto.collect_definition(lsp.robot_goto, suite, position)
+    hover = lsp.robot_hover.collect(lsp.hover, suite, position)
+
+    assert definition is not None
+    assert [Uri(d.target_uri).to_path().resolve() for d in definition] == [
+        Path(files, "res", "withtasks.robot").resolve()
+    ]
+    assert hover is not None
+    assert isinstance(hover.contents, MarkupContent)
+    assert hover.contents.value.startswith("### Resource *withtasks*")
+
+
+def test_refused_resource_file_that_imports_itself(protocol: Any) -> None:
+    _, files, _ = protocol
+    diagnostics, _ = _file_diagnostics(protocol, Path(files, "res", "cycle.resource"))
+
+    assert "ImportContainsErrors" not in _codes(_on_row(diagnostics, 1))
 
 
 # --- The same codes everywhere ---

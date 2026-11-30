@@ -17,7 +17,12 @@ from robotcode.core.text_document import TextDocument
 from robotcode.core.uri import Uri
 from robotcode.core.utils.path import DiskInfo, normalized_path
 from robotcode.robot.diagnostics.data_cache import CacheSection
-from robotcode.robot.diagnostics.imports_manager import ImportsManager, RobotFileMeta, _ResourcesEntry
+from robotcode.robot.diagnostics.imports_manager import (
+    ImportsManager,
+    RobotFileMeta,
+    _model_doc_cache_key,
+    _ResourcesEntry,
+)
 
 
 def _make_document(path: Path, disk_info: Optional[DiskInfo]) -> TextDocument:
@@ -282,7 +287,10 @@ class TestDocsOfUnchangedFiles:
         im._get_model_doc_cached(self.SOURCE, RobotFileMeta(self.SOURCE, DiskInfo(100, 17)))
 
         assert im.data_cache.read_entry.call_count == 2
-        im.data_cache.remove_entries.assert_called_once_with(CacheSection.RESOURCE, [self.SOURCE])
+        # the doc built from the file's resource model and the one built from its suite model
+        im.data_cache.remove_entries.assert_called_once_with(
+            CacheSection.RESOURCE, [self.SOURCE, _model_doc_cache_key(self.SOURCE, suite_model=True)]
+        )
 
 
 class TestLanguageSettingsOfCachedDocs:

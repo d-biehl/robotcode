@@ -2267,6 +2267,8 @@ class ResourceDoc(LibraryDoc):
 
     resource_imports: List[Import] = field(default_factory=list, compare=False)
     resource_variables: List[VariableDefinition] = field(default_factory=list, compare=False)
+    # why Robot Framework refuses to import the file as a resource; not in `errors`, which the file reports itself
+    import_error: Optional[Error] = field(default=None, compare=False)
 
 
 @functools.lru_cache(maxsize=1024)
@@ -4231,7 +4233,7 @@ def get_model_doc(
     else:
         lib = res
 
-    return _build_resource_doc(
+    doc = _build_resource_doc(
         lib,
         source,
         keyword_name_nodes=res_builder.keyword_name_nodes,
@@ -4239,6 +4241,30 @@ def get_model_doc(
         resource_imports=res_builder.imports,
         resource_variables=res_builder.variables,
     )
+    doc.import_error = _resource_import_error(model, source)
+    return doc
+
+
+# Robot Framework's builder refuses a resource file at an invalid section header from 6.1 on, and at a fatal
+# error token (a test or task section) before
+_RESOURCE_FATAL_TOKEN = RobotToken.INVALID_HEADER if RF_VERSION >= (6, 1) else RobotToken.FATAL_ERROR
+
+
+def _resource_import_error(model: ast.AST, source: str) -> Optional[Error]:
+    # the lexer puts these tokens into a section header or a statement directly in a section
+    for section in getattr(model, "sections", ()):
+        for statement in (section.header, *section.body):
+            if not isinstance(statement, Statement):
+                continue
+            token = statement.get_token(_RESOURCE_FATAL_TOKEN)
+            if token is not None:
+                return Error(
+                    message=f"Error in file '{source}' on line {token.lineno}: {token.error}",
+                    type_name="DataError",
+                    source=source,
+                    line_no=token.lineno,
+                )
+    return None
 
 
 def get_resource_doc_from_resource(resource: Any, source: Optional[str] = None) -> ResourceDoc:

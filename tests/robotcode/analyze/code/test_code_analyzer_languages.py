@@ -24,7 +24,8 @@ PROJECT = {
     "keywords.resource": "*** Schlüsselwörter ***\nMein Keyword\n    No Operation\n",
     "suite.robot": "*** Settings ***\nResource    keywords.resource\n\n*** Test Cases ***\nFirst\n    Mein Keyword\n",
 }
-NOT_READ = ["KeywordNotFound", "ResourceEmpty"]
+# without German the header is unrecognised: RF 6.1 and newer refuse the resource file, RF 6.0 reads it empty
+NOT_READ = ["KeywordNotFound", "ResourceImportFailed" if RF_VERSION >= (6, 1) else "ResourceEmpty"]
 
 
 def _suite_problems(root: Path, languages: Optional[Sequence[str]]) -> List[str]:

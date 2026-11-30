@@ -588,6 +588,16 @@ class _VariablesEntry(_ImportEntry):
         return self.get_libdoc_with_meta()[0]
 
 
+def _model_doc_cache_key(source: str, suite_model: bool) -> str:
+    """The key of a model doc: a doc built from a suite model has its own, see `get_libdoc_from_model`."""
+    return f"{source}\nsuite" if suite_model else source
+
+
+def model_doc_cache_source(entry_name: str) -> str:
+    """The source of a model doc entry in the disk cache, see `_model_doc_cache_key`."""
+    return entry_name.split("\n", 1)[0]
+
+
 @dataclass(slots=True)
 class LibraryMetaData:
     name: Optional[str]
@@ -1139,9 +1149,10 @@ class ImportsManager:
 
         ``sources`` are normalized paths, as the entries of the cache name them.
         """
-        for source in sources:
-            self._model_docs_by_source.pop(source, None)
-        self.data_cache.remove_entries(CacheSection.RESOURCE, sources)
+        keys = [_model_doc_cache_key(source, suite_model) for source in sources for suite_model in (False, True)]
+        for key in keys:
+            self._model_docs_by_source.pop(key, None)
+        self.data_cache.remove_entries(CacheSection.RESOURCE, keys)
 
     @_logger.call
     def get_command_line_variables(self) -> List[VariableDefinition]:
@@ -2024,6 +2035,8 @@ class ImportsManager:
         model: ast.AST,
         source: str,
         meta: Optional[RobotFileMeta] = None,
+        *,
+        suite_model: bool = False,
     ) -> ResourceDoc:
         """Build (or load from cache) the ResourceDoc for a parsed model.
 
@@ -2039,10 +2052,10 @@ class ImportsManager:
             return entry[source]
 
         if meta is not None and meta.trusted:
-            result = self._get_model_doc_cached(source, meta)
+            result = self._get_model_doc_cached(source, meta, suite_model)
             if result is None:
                 result = get_model_doc(model=model, source=source)
-                self._save_model_doc_cache(source, result, meta)
+                self._save_model_doc_cache(source, result, meta, suite_model)
         else:
             result = get_model_doc(model=model, source=source)
 
@@ -2062,16 +2075,19 @@ class ImportsManager:
             return None
         return RobotFileMeta(normalized, info)
 
-    def _get_model_doc_cached(self, source: str, meta: RobotFileMeta) -> Optional[ResourceDoc]:
-        known = self._model_docs_by_source.get(meta.source)
+    def _get_model_doc_cached(
+        self, source: str, meta: RobotFileMeta, suite_model: bool = False
+    ) -> Optional[ResourceDoc]:
+        key = _model_doc_cache_key(meta.source, suite_model)
+        known = self._model_docs_by_source.get(key)
         if known is not None and known[0] == meta:
             return known[1]
 
         try:
-            entry = self.data_cache.read_entry(CacheSection.RESOURCE, meta.source, RobotFileMeta, ResourceDoc)
+            entry = self.data_cache.read_entry(CacheSection.RESOURCE, key, RobotFileMeta, ResourceDoc)
             # a doc read with other language settings would hold what the file defines under those settings
             if entry is not None and entry.meta == replace(meta, languages=self._languages_fingerprint):
-                self._model_docs_by_source[meta.source] = (meta, entry.data)
+                self._model_docs_by_source[key] = (meta, entry.data)
                 return entry.data
         except (SystemExit, KeyboardInterrupt):
             raise
@@ -2084,12 +2100,15 @@ class ImportsManager:
 
         return None
 
-    def _save_model_doc_cache(self, source: str, result: ResourceDoc, meta: "RobotFileMeta") -> None:
-        self._model_docs_by_source[meta.source] = (meta, result)
+    def _save_model_doc_cache(
+        self, source: str, result: ResourceDoc, meta: "RobotFileMeta", suite_model: bool = False
+    ) -> None:
+        key = _model_doc_cache_key(meta.source, suite_model)
+        self._model_docs_by_source[key] = (meta, result)
 
         try:
             self.data_cache.save_entry(
-                CacheSection.RESOURCE, meta.source, replace(meta, languages=self._languages_fingerprint), result
+                CacheSection.RESOURCE, key, replace(meta, languages=self._languages_fingerprint), result
             )
         except (SystemExit, KeyboardInterrupt):
             raise

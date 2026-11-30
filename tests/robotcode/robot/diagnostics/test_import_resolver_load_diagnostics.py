@@ -141,6 +141,7 @@ class TestLoadedWithoutArguments:
         resource_doc.resource_imports = [_strict_import(source=resource_source)]
         resource_doc.resource_variables = []
         resource_doc.errors = None
+        resource_doc.import_error = None
         resource_doc.keywords = [mocker.MagicMock()]
         resource_doc.loaded_without_arguments = False
         im.get_resource_doc_for_resource_import_with_meta.return_value = (resource_doc, None)

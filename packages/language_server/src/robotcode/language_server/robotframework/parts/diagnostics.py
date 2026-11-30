@@ -12,6 +12,7 @@ from robotcode.core.lsp.types import (
 )
 from robotcode.core.text_document import TextDocument
 from robotcode.core.utils.logging import LoggingDescriptor
+from robotcode.core.utils.path import normalized_path
 from robotcode.language_server.robotframework.configuration import AnalysisConfig
 from robotcode.robot.diagnostics.diagnostic_rules import is_variable_name_intentionally_unused
 from robotcode.robot.diagnostics.entities import (
@@ -66,11 +67,16 @@ class RobotDiagnosticsProtocolPart(RobotLanguageServerProtocolPart):
                     self.parent.diagnostics.force_refresh_document(doc)
 
     def _on_resources_changed(self, sender: Any, resources: List[LibraryDoc]) -> None:
+        changed_sources = {str(normalized_path(changed.source)) for changed in resources if changed.source is not None}
         for doc in self.parent.documents.documents:
             namespace = self.parent.documents_cache.get_only_initialized_namespace(doc)
             if namespace is not None:
                 lib_docs = (e.library_doc for e in namespace.resources.values())
-                if any(lib_doc.source == changed.source for lib_doc in lib_docs for changed in resources):
+                if any(lib_doc.source == changed.source for lib_doc in lib_docs for changed in resources) or any(
+                    # a resource file Robot Framework refused is not imported, but fixing it changes the result
+                    failed.source in changed_sources
+                    for failed in namespace.failed_imports
+                ):
                     self.parent.diagnostics.force_refresh_document(doc)
 
     def _on_variables_changed(self, sender: Any, variables: List[LibraryDoc]) -> None:

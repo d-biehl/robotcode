@@ -460,7 +460,10 @@ class Namespace:
 
     def _on_resources_changed(self, sender: Any, resources: Any) -> None:
         for p in resources:
-            if any(e for e in self.resources.values() if e.library_doc.source == p.source):
+            if any(e for e in self.resources.values() if e.library_doc.source == p.source) or (
+                # a resource file Robot Framework refused is not imported, but fixing it changes the result
+                p.source is not None and any(f.source == str(normalized_path(p.source)) for f in self._failed_imports)
+            ):
                 self.invalidated(self)
                 return
 
@@ -799,7 +802,9 @@ class NamespaceBuilder:
                 if self._disk_info is not None
                 else None
             )
-            library_doc = self._imports_manager.get_libdoc_from_model(self._model, self._source, source_meta)
+            library_doc = self._imports_manager.get_libdoc_from_model(
+                self._model, self._source, source_meta, suite_model=self._document_type != DocumentType.RESOURCE
+            )
             document_uri = (
                 self._document.document_uri if self._document is not None else str(Uri.from_path(self._source))
             )

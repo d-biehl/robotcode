@@ -57,6 +57,7 @@ def _res_doc(mocker: MockerFixture, source: str, source_id: Any = None) -> Any:
     doc.resource_imports = []
     doc.resource_variables = []
     doc.errors = None
+    doc.import_error = None
     doc.keywords = [mocker.MagicMock()]
     return doc
 

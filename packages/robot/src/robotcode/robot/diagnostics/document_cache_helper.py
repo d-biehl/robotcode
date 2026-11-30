@@ -41,7 +41,7 @@ from ..utils import RF_VERSION
 from ..utils.markdown_blocks import RobotBlock, find_robot_blocks, read_markdown_data
 from ..utils.stubs import Languages
 from .data_cache import CacheSection
-from .imports_manager import ImportsManager, NamespaceMetaData
+from .imports_manager import ImportsManager, NamespaceMetaData, model_doc_cache_source
 from .library_doc import LibraryDoc
 from .namespace import (
     DocumentType,
@@ -727,7 +727,7 @@ class DocumentsCacheHelper:
         try:
             for section, source_of in (
                 (CacheSection.NAMESPACE, _namespace_cache_source),
-                (CacheSection.RESOURCE, str),
+                (CacheSection.RESOURCE, model_doc_cache_source),
             ):
                 missing = [
                     entry.entry_name
@@ -737,7 +737,7 @@ class DocumentsCacheHelper:
                 if not missing:
                     continue
                 if section == CacheSection.RESOURCE:
-                    imports_manager.remove_cached_resource_docs(missing)
+                    imports_manager.remove_cached_resource_docs(sorted({model_doc_cache_source(m) for m in missing}))
                 else:
                     data_cache.remove_entries(section, missing)
         except (SystemExit, KeyboardInterrupt):
