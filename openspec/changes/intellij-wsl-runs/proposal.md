@@ -7,7 +7,7 @@ With a WSL interpreter, RobotCode's editor features and run markers work in PyCh
 ## What Changes
 
 - Run and Debug of Robot Framework run configurations work with a WSL interpreter: with an interpreter added with "On WSL…" and, from PyCharm 2026.3 on, with a WSL Python chosen as a local interpreter (`\\wsl.localhost\<distro>\…\python3`). The robot process runs inside the interpreter's distribution, with the configuration's interpreter, interpreter options, working directory and environment, prepared the way PyCharm prepares its own Python runs on WSL.
-- The run uses RobotCode's bundled robotcode through PyCharm's WSL support; nothing has to be installed in WSL besides Python and Robot Framework.
+- The run uses the copy of RobotCode's bundled robotcode that the environment check keeps in the distribution, as the language server does; nothing has to be installed in WSL besides Python and Robot Framework.
 - Paths that a run passes to robotcode, such as the files and folders of a "Files and folders" target, are translated into the distribution's paths, for a module inside the distribution and for a module on a Windows drive. A run whose working directory cannot be reached from the interpreter's distribution ends with a message that says so.
 - For an interpreter added with "On WSL…", the debugger connection runs through PyCharm's port forwarding for WSL, so it needs no firewall rule and works in every networking mode of WSL. For a WSL Python chosen as a local interpreter, it goes through WSL's own localhost forwarding, which is on by default; a run that cannot connect says so.
 - The debugger stops at the breakpoints set in the IDE, and its frames open the files the IDE shows. Stepping, Run to Cursor and evaluating work as with a local interpreter, and Stop ends the run gracefully with its output files written.
@@ -33,7 +33,7 @@ None.
 
 ## Impact
 
-- `intellij-client/src/main/kotlin/dev/robotcode/robotcode4ij/execution/RobotCodeRunProfileState.kt`: `interpreterRefusal`, which `getState`, `buildPythonExecution` and `RobotCodeRunConfiguration.checkConfiguration` share, lets WSL interpreters through; the run's path mapping and its check of the working directory; for an interpreter added "On WSL", the bundled robotcode as an upload root of the target request and path arguments resolved through the target; for a WSL Python chosen as a local interpreter, the Linux paths of the script and the arguments and the working directory in its UNC form; a target port binding for the debugger port, and the endpoint it resolves to for `connectDebugger`.
+- `intellij-client/src/main/kotlin/dev/robotcode/robotcode4ij/execution/RobotCodeRunProfileState.kt`: `interpreterRefusal`, which `getState`, `buildPythonExecution` and `RobotCodeRunConfiguration.checkConfiguration` share, lets WSL interpreters through; the run's path mapping and its check of the working directory; for a WSL run, the distribution's copy of the bundled robotcode as the script; for an interpreter added "On WSL", path arguments resolved through the target; for a WSL Python chosen as a local interpreter, the Linux paths of the arguments and the working directory in its UNC form; the root entries of the Python path mapped with the run's mapper; a target port binding for the debugger port, and the endpoint it resolves to for `connectDebugger`.
 - The run's DAP handshake: `attach` with path mappings for WSL runs.
 - `debugging/RobotCodeDebugProtocolClient.kt`: the path fields of Robot Framework events translated before any consumer sees them.
 - `execution/RobotSMTestLocator.kt`: the parsing of location URLs, so that a path below `\\wsl.localhost\` opens from the results tree.
@@ -42,5 +42,5 @@ None.
 - `messages/RobotCode.properties`: the run's text for a working directory that the distribution cannot reach, and the hint at WSL's localhost forwarding when a run does not connect.
 - The PyCharm guide: `guides/pycharm/configuration.mdx`, `guides/pycharm/running-tests.mdx` and `guides/pycharm/debugging.mdx`.
 - New unit tests under `intellij-client/src/test/kotlin/`, and one test under `tests/robotcode/debugger/` that pins how the debugger applies such path mappings.
-- Depends on `intellij-wsl-language-server`, which must be implemented first.
+- Builds on `intellij-wsl-language-server` (implemented and archived): its WSL interpreter kind, its copy of the bundled folder in the distribution and its path mapper.
 - No change to the language server, discovery, the VS Code extension or `robot.toml`.

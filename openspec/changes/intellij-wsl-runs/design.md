@@ -5,12 +5,17 @@
 See proposal.md for the motivation. The current state that shapes the approach, checked on 2026-10-29 against the code on main, PyCharm's sources at the tags `pycharm/261.22158.340` (2026.1) and `pycharm/262.10968.92` (2026.2.3), and the debugger package, and on 2026-11-28 against the code on main, PyCharm 2026.3.0.2 on the Windows VM and its sources at `pycharm/263.7307.351`:
 
 **Builds on other changes.**
-- Not implemented yet: `intellij-wsl-language-server`, which this change needs first:
-  - the WSL interpreter kind, for an interpreter added "On WSL" and for a WSL Python added as a local interpreter, with its probe and results; a usable result keeps the distribution and its mount root;
-  - the pure Kotlin path mapper, built from the distribution, its mount root, the existing drive roots and the UNC form of a folder, which gives whether a folder can be reached from the distribution;
+- Implemented and archived (2026-11-29): `intellij-wsl-language-server`, which this change builds on:
+  - the WSL interpreter kind, for an interpreter added "On WSL" and for a WSL Python added as a local interpreter, with its probe and results. A usable result keeps the distribution, its mount root and the path of the distribution's copy of the bundled folder, `~/.cache/robotcode/intellij/<plugin version>/bundled`, which the check deploys once per plugin version;
+  - the pure Kotlin path mapper (`WslPathMapper`), built from the distribution, its mount root, the existing drive roots and the UNC form of a folder, which gives whether a folder can be reached from the distribution, and `Project.wslPathMapperOf(module)` for a module's own interpreter;
+  - `rootPythonPath`, which maps the Python path entries of the switches for content and source roots with the module's mapper for a module with a WSL interpreter;
   - the refusal of runs for the WSL kind in `interpreterRefusal`, which this change removes.
 
-  Its "Mode" setting concerns only the language server.
+  Its "Mode" setting concerns only the language server. Its findings that concern runs, from the check on the Windows VM:
+  - Reading the bundled folder through the drive mount took about 145 s until the language server listened, against 2 to 3 s from the copy.
+  - A process that the IDE's WSL agent starts has no process id on the Windows side: its `pid()` throws `UnsupportedOperationException`.
+  - WSL's localhost forwarding carried the language server's tcp connection in NAT and in mirrored networking mode; with `localhostForwarding=false`, that connection failed.
+  - Without the mount of the Windows drives, the IDE's WSL agent does not start, and PyCharm opens no project inside the distribution.
 - Implemented and archived:
   - `intellij-debugger-attach-python` (2026-10-30) and `intellij-attach-python-pycharm-2026-3` (2026-11-06): with "Attach Python", Debug starts the run through `RobotCodePythonDebugRunner`. It holds a subclass of PyCharm's `PyDebugRunner` and delegates every start to it, because `execute(environment)` is final in 2026.3. The Robot Framework session keeps the run's handler and test tree, and the Python session runs on the stand-in handler `RobotCodePythonSessionHandler` with PyCharm's Python debug console.
   - `intellij-language-server-per-module` (2026-11-28): an empty working directory of a run configuration is the folder of its module.
@@ -91,31 +96,30 @@ See proposal.md for the motivation. The current state that shapes the approach, 
 
 ### The path mapping of a run
 
-A run builds its mapper from the usable result of the run's interpreter, which may differ from the module's, and from the UNC form of the run's working directory: the configured one, or else the module's folder. When the mapper has no mapping for the working directory, the run fails before it starts, with the result that the folder cannot be reached from the interpreter's distribution, named for the run configuration as the other results are. Both forms of interpreter, the debugger's path mappings, the Python session's mapping and the event translation use this one mapper.
+A run builds its mapper from the usable result of the run's interpreter, which may differ from the module's, and from the UNC form of the run's working directory: the configured one, or else the module's folder. When the mapper has no mapping for the working directory, the run fails before it starts, with the result that the folder cannot be reached from the interpreter's distribution, named for the run configuration as the other results are. Both forms of interpreter, the debugger's path mappings, the Python session's mapping and the event translation use this one mapper. The run also maps the Python path entries of the switches for content and source roots with it, from the unmapped entries, not with the module's mapper that `rootPythonPath` uses, because the run's interpreter may differ from the module's.
 
 ### Paths of an interpreter added "On WSL": the target's own mapping
 
-`buildPythonExecution` adds the bundled folder (`data/bundled`, which holds `tool` and `libs`, whose relative layout the entry script relies on) as an upload root with a temporary target path to the target request, and resolves the script path below it with `getTargetPath`.
-- For the local target, the upload root is the local folder itself, so local runs keep today's path.
-- For WSL, the request does not copy volumes unless asked to, so the folder is expected to be reached through the distribution's mount of the Windows drives, as the language server reaches it. This is an assumption from 2026.1's classes; task 3.3 records the resolved path.
+The script of a WSL run is the tool in the distribution's copy of the bundled folder (`<copy>/tool/robotcode`), whose path the usable result of the run's interpreter keeps. It is already a path inside the distribution, so `buildPythonExecution` passes it as it is, for both forms of interpreter. A local run keeps the bundled robotcode's local path.
 
 Every argument that is a local path, the paths of a "Files and folders" target and any other option that takes a path, is passed as a target value resolved with `getTargetPath`, so the path inside the distribution reaches robotcode. The working directory comes from the base class. Arguments that are not paths, such as test names, stay as they are.
 
 Alternatives:
 - `PythonModuleExecution` of `robotcode.cli`: needs robotcode installed in the distribution, in a version that may differ from the plugin's.
-- Computing `/mnt/c/…` with the plugin's own mapper: bypasses the target's own mapping, and would be wrong for a target that copies uploads.
+- The bundled folder as an upload root, read through the distribution's mount of the Windows drives: the language server took about 145 s to start that way.
+- Computing `/mnt/c/…` for the path arguments with the plugin's own mapper: bypasses the target's own mapping, and would be wrong for a target that copies uploads.
 
 ### Paths of a WSL Python added as a local interpreter: the run's mapper
 
 On this route the request is local, so `getTargetPath` and upload roots change nothing. The argument list, which stays a pure function of a path resolver, therefore gets the run's mapper for this form:
-- the script path becomes the bundled tool's path below the distribution's mount folder;
+- the script is the tool in the distribution's copy, as for the other form;
 - the target's paths become the paths of the same files inside the distribution.
 
 `getPythonExecutionWorkingDir` gives the working directory as the UNC form of its path inside the distribution, for example `\\wsl.localhost\Ubuntu\mnt\c\work\p` for `C:\work\p`, because the launcher accepts only a working directory on the same WSL path and turns that into the Linux path. A folder inside the distribution keeps its own UNC path.
 
 Alternatives:
 - The `\\wsl…` form for every argument, which the launcher converts itself: it leaves paths inside options alone, and the bundled tool lies on a Windows drive.
-- Copying `data/bundled` into the distribution: a copy to version and clean up, as in the language server change.
+- The bundled tool below the distribution's mount folder: slow to start, see above.
 
 ### The debugger port
 
@@ -168,13 +172,14 @@ Alternative: PyCharm's own handlers for target and WSL processes, which bring a 
 
 ## Risks / Trade-offs
 
-- [Experimental API: `TargetEnvironmentRequest` for upload roots and port bindings, `TargetEnvironment` for the resolved binding, `TargetEnvironmentFunctions.targetPath` behind `getTargetPath`, `PythonScriptExecution`] → Confined to `buildPythonExecution` and `createProcessHandler`, as on the run-configuration base; `verifyPlugin` reports changes on 261 and the newer configured versions.
+- [Experimental API: `TargetEnvironmentRequest` for port bindings, `TargetEnvironment` for the resolved binding, `TargetEnvironmentFunctions.targetPath` behind `getTargetPath`, `PythonScriptExecution`] → Confined to `buildPythonExecution` and `createProcessHandler`, as on the run-configuration base; `verifyPlugin` reports changes on 261 and the newer configured versions.
 - [The target port is chosen before the environment exists, without knowing whether it is free inside the distribution] → A taken port makes the debugger fail to listen, and the run ends with the "did not connect" message; ephemeral ports collide rarely.
 - [Port forwarding and uploads run through the IDE's internal WSL agent] → Only public target API is used; the Windows check covers NAT and mirrored mode.
 - [The second form's debugger connection depends on WSL's localhost forwarding] → The same as the language server's default connection; the "did not connect" message names it, and task 3.3 checks `localhostForwarding=false`.
 - [On the second form's route, PyCharm builds `PYTHONPATH` for Windows, joined with `;`] → robotcode receives its own paths as arguments; task 3.3 checks a run and an "Attach Python" run with this form, and a follow-up handles `PYTHONPATH` if it breaks them.
 - [The second form's launcher may change how it converts arguments and working directories] → The plugin passes Linux paths and a UNC working directory itself, so it relies only on the executable's WSL path; task 3.3 covers a module inside WSL and one on `C:`.
 - [A fallback kill in `wsl.exe` mode, or through the agent, may leave the robot process inside the distribution] → It runs only after a graceful stop failed; the Windows check looks for leftover processes after Stop and after Kill.
+- [The plugin's handler extends `KillableColoredProcessHandler`, and a process of the IDE's WSL agent has no process id on the Windows side] → Task 3.3 checks Stop and Kill of a WSL run of either form; a path of the handler that asks the process for its id gets the same fallback as the language server's provider.
 - [Translating the path fields of events misses a field that a later consumer reads] → All path fields are translated in one place, with a unit test per field.
 - [pydevd's connection from the distribution to the IDE, Windows' firewall and WSL's mirrored networking mode are PyCharm's behavior] → The Windows check covers "Attach Python" with both forms in NAT and mirrored mode, and notes any firewall prompt.
 - [The Python session maps only the WSL roots of the run's mapper] → Path mappings that users configure on the interpreter stay out of scope, as for the robot debugger.

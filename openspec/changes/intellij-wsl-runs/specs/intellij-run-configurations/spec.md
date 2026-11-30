@@ -4,7 +4,7 @@
 
 ### Requirement: Runs inside the WSL distribution
 
-A run whose interpreter is a WSL interpreter, added "On WSL" or, from PyCharm 2026.3 on, a WSL Python added as a local interpreter, SHALL start the bundled robotcode inside the interpreter's distribution through PyCharm's start of that interpreter, without requiring robotcode to be installed there. Every path that the run passes to robotcode, such as the files of a "Files and folders" target, SHALL be the path of the same file inside the distribution.
+A run whose interpreter is a WSL interpreter, added "On WSL" or, from PyCharm 2026.3 on, a WSL Python added as a local interpreter, SHALL start the distribution's copy of RobotCode's bundled robotcode inside the interpreter's distribution through PyCharm's start of that interpreter, without requiring robotcode to be installed there. Every path that the run passes to robotcode, such as the files of a "Files and folders" target, SHALL be the path of the same file inside the distribution.
 
 #### Scenario: Gutter run of one test
 
