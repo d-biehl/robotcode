@@ -33,21 +33,32 @@ internal fun rootPythonPathEntries(
 /**
  * The Python path entries that the switches of the "Robot" page add: the content roots and the source roots, test
  * source roots included, of [module] and of the modules it depends on, or without [module] of the project's first
- * module. The entries of "Python path" come before them.
+ * module, for a module with a WSL interpreter as the paths inside its distribution. The entries of "Python path" come
+ * before them.
  */
 internal fun Project.rootPythonPath(
     state: RobotCodeProjectConfiguration.ProjectState = robotSettings,
     module: Module? = null
 ): List<String> {
+    val target = module ?: firstModule
+    return wslPythonPathEntries(ideRootPythonPath(state, target), target?.let { wslPathMapperOf(it) })
+}
+
+/**
+ * The same entries as IDE paths, which a run takes: its interpreter may differ from the one of the module, for which
+ * [rootPythonPath] maps them.
+ */
+internal fun Project.ideRootPythonPath(
+    state: RobotCodeProjectConfiguration.ProjectState,
+    module: Module?
+): List<String> {
     if (!state.robotAddContentRoots && !state.robotAddSourceRoots) {
         return emptyList()
     }
     // called from LSP4IJ's threads, the restart manager and the start of runs and discoveries
-    val (target, entries) = runReadActionBlocking {
-        val target = module ?: firstModule
-        target to target?.let { rootPythonPath(it, state) }.orEmpty()
+    return runReadActionBlocking {
+        (module ?: firstModule)?.let { rootPythonPath(it, state) }.orEmpty()
     }
-    return wslPythonPathEntries(entries, target?.let { wslPathMapperOf(it) })
 }
 
 /**

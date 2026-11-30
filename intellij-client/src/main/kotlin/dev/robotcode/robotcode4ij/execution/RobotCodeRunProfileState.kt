@@ -40,7 +40,7 @@ import dev.robotcode.robotcode4ij.defaultPathArguments
 import dev.robotcode.robotcode4ij.pythonInterpreterOf
 import dev.robotcode.robotcode4ij.robotCodeArguments
 import dev.robotcode.robotcode4ij.robotSettings
-import dev.robotcode.robotcode4ij.rootPythonPath
+import dev.robotcode.robotcode4ij.ideRootPythonPath
 import dev.robotcode.robotcode4ij.testing.testManger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -333,7 +333,7 @@ class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, en
         // the module of the configuration: its discovery, its roots and its profile selection
         val module = config.module
         val robotArguments = robotFrameworkArguments(
-            mergeRobotOptions(settings, config.options, project.rootPythonPath(settings, module)),
+            mergeRobotOptions(settings, config.options, project.ideRootPythonPath(settings, module)),
             testManager.testItemsOf(module), testManager.supportsParseInclude(module),
             expandPath = { configurator.expandPathAndMacros(it, config.module, project) ?: it },
             parseArguments = { ProgramParametersConfigurator.expandMacrosAndParseParameters(it) }
