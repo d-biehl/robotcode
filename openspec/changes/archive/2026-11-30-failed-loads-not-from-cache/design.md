@@ -29,14 +29,21 @@ See proposal.md for the problem. Verified facts:
 
 ### D1: The same rule as for libraries
 
-`_get_variables_libdoc` sets `meta.has_errors = bool(result.errors)` before `_save_import_cache` and skips a stored entry whose `meta.has_errors` is set, with the same debug message as `_get_library_libdoc`.
+`_get_variables_libdoc` sets `meta.has_errors = bool(result.errors)` before `_save_import_cache` and skips a stored entry whose `meta.has_errors` is set, as `_get_library_libdoc` does. Both debug messages say that the stored entry is not used because its load reported errors; the library message said "errors in meta data", which the meta never had.
 
-Setting `has_errors` alone would already make the stored meta differ from a fresh one. The explicit skip makes the reason visible in the code and the log, as it is for libraries.
+The explicit skip is what keeps a failed result out, since `has_errors` no longer takes part in `==` (D2).
 
 Alternatives considered:
 - Not writing results with errors to the disk cache. That would be a second rule next to the one for libraries, which write them and skip them.
 - Clear the variable-file entries on a restart. That would also drop results without errors, which the cache is there to keep.
 
+### D2: `has_errors` is not part of the equality of a meta
+
+`LibraryMetaData.has_errors` becomes `field(default=False, compare=False)`. `validate_namespace_meta` compares the meta a stored namespace recorded with the meta of a loaded entry for the same file. `get_cached_variables_meta` and `get_cached_library_meta` return the first loaded entry with that cache key, whatever its arguments (`imports_manager.py:1028`, `imports_manager.py:1084`). With `has_errors` in `==`, a failed import of the same file, for example with other arguments, makes every suite that imports it without errors miss the namespace cache in each session. Found in review. Libraries already had this; D1 would bring it to variable files. A stored namespace never has a failed import, so its metas never have `has_errors` set, and both cache reads check `has_errors` explicitly (D1).
+
+Alternative considered: ignore `has_errors` only in `validate_namespace_meta`. That would leave a field in `==` that no comparison wants.
+
 ## Risks / Trade-offs
 
 - [A variable file that always fails is loaded again in every session] → Libraries already behave like this. A failed load is usually fast, and inside a session the result is kept.
+- [Within a session, an import entry is dropped when no namespace refers to it any more, and is then loaded again instead of read from the disk cache] → Found in review. Measured, with the fix: three edits of a suite in the language server load the failing variable file no further time. One `robotcode analyze code` run over three suites loads the failing variable file and library once each. An entry is only dropped when no analysed file imports it any more, which `library-imports` allows ("while an analysed file imports"), and libraries already behave like this. Keeping failed results beyond that would need a second in-memory store.
