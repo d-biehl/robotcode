@@ -92,7 +92,8 @@ internal class RobotCodePythonDebugRunner(onRun: (ProcessHandler) -> Unit) : Pro
 
 /**
  * The process handler of the Python session of a run with "Attach Python": a [RobotCodePythonSessionHandler] for the
- * run's handler in [result], which goes to [onRun] for the Robot Framework session. The run's Python debug console is
+ * run's handler in [result], which goes to [onRun] for the Robot Framework session, or for a run inside a WSL
+ * distribution a [RobotCodeWslPythonSessionHandler] with the run's root pairs. The run's Python debug console is
  * attached to it, because PyCharm switches that console to its Python prompt only while the console's process runs;
  * the stand-in writes no output, so the run's output stays in the test tree console.
  */
@@ -102,7 +103,9 @@ internal fun pythonSessionHandler(
     val runHandler = result.processHandler
     onRun(runHandler)
     val settled = (runHandler as? RobotCodeProcessHandler)?.stopSettled ?: CompletableFuture.completedFuture(Unit)
-    val handler = RobotCodePythonSessionHandler(runHandler, settled)
+    val rootPairs = runHandler.getUserData(RobotCodeRunProfileState.WSL_ROOT_PAIRS)
+    val handler = rootPairs?.let { RobotCodeWslPythonSessionHandler(runHandler, settled, it) }
+        ?: RobotCodePythonSessionHandler(runHandler, settled)
     (result.executionConsole as? ConsoleView)?.attachToProcess(handler)
     return handler
 }

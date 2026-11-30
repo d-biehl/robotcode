@@ -10,7 +10,10 @@ import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessOutputTypes
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.execution.target.HostPort
 import com.intellij.execution.target.TargetEnvironment
+import com.intellij.execution.target.TargetEnvironment.TargetPortBinding
+import com.intellij.execution.target.TargetEnvironmentRequest
 import com.intellij.execution.target.TargetedCommandLine
 import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
@@ -30,8 +33,9 @@ import com.jetbrains.python.run.target.HelpersAwareTargetEnvironmentRequest
 import dev.robotcode.robotcode4ij.InterpreterKind
 import dev.robotcode.robotcode4ij.PythonInterpreter
 import dev.robotcode.robotcode4ij.RobotCodeBundle
-import dev.robotcode.robotcode4ij.RobotCodeHelpers
 import dev.robotcode.robotcode4ij.configuration.RobotCodeProjectConfiguration
+import dev.robotcode.robotcode4ij.debugging.DEBUGGER_REQUEST_TIMEOUT_MILLIS
+import dev.robotcode.robotcode4ij.debugging.DebuggerTimeoutException
 import dev.robotcode.robotcode4ij.debugging.IRobotCodeDebugProtocolServer
 import dev.robotcode.robotcode4ij.debugging.RobotCodeDebugProtocolClient
 import dev.robotcode.robotcode4ij.debugging.RobotExitedEventArguments
@@ -44,23 +48,28 @@ import dev.robotcode.robotcode4ij.ideRootPythonPath
 import dev.robotcode.robotcode4ij.testing.testManger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.eclipse.lsp4j.debug.Capabilities
 import org.eclipse.lsp4j.debug.ConfigurationDoneArguments
 import org.eclipse.lsp4j.debug.InitializeRequestArguments
 import org.eclipse.lsp4j.debug.TerminateArguments
 import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
+import org.eclipse.lsp4j.jsonrpc.JsonRpcException
 import org.eclipse.lsp4j.jsonrpc.debug.DebugLauncher
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.CompletableFuture
 import java.util.function.Function
-import kotlin.io.path.pathString
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -68,14 +77,15 @@ import kotlin.uuid.Uuid
 internal fun isDebugExecutor(executorId: String): Boolean = executorId == DefaultDebugExecutor.EXECUTOR_ID
 
 /**
- * The arguments after `debug`: the options of `robotcode debug`, with the port of the debugger connection and the
- * debugger [options] in the order of VS Code's launcher, each only when it differs from the debugger's default, then a
- * `--` separator and the arguments for Robot Framework, only when there are any. Stop on entry applies only to Debug.
+ * The arguments after `debug`, as [words]: the options of `robotcode debug`, with the port of the debugger connection
+ * and the debugger [options] in the order of VS Code's launcher, each only when it differs from the debugger's default,
+ * then a `--` separator and the arguments for Robot Framework, only when there are any. Stop on entry applies only to
+ * Debug.
  */
-internal fun debugArguments(
-    debug: Boolean, port: Int, options: RunDebugOptions, robotArguments: List<String>
-): List<String> {
-    return buildList {
+internal fun <T> debugArguments(
+    debug: Boolean, port: Int, options: RunDebugOptions, robotArguments: List<T>, words: RunWords<T>
+): List<T> {
+    val debugOptions = buildList {
         if (!debug) {
             add("--no-debug")
         }
@@ -96,11 +106,9 @@ internal fun debugArguments(
             add("--stop-on-entry")
         }
         addAll(ParametersListUtil.parse(options.debuggerArguments))
-        if (robotArguments.isNotEmpty()) {
-            add("--")
-            addAll(robotArguments)
-        }
     }
+    val separated = if (robotArguments.isEmpty()) listOf() else listOf(words.text("--")) + robotArguments
+    return debugOptions.map(words.text) + separated
 }
 
 private val SHELL_SAFE_WORD = Regex("[\\w@%+=:,./-]+")
@@ -130,21 +138,21 @@ internal fun wrapperArguments(options: RunDebugOptions): List<String> {
 }
 
 /**
- * The arguments of a run after the bundled `robotcode`: the global options as for the other `robotcode` commands, with
- * the selected [profiles] but without the robotcode extra args, as in VS Code, then the default [paths] of the "Robot"
- * settings page, which discovery passes too, the wrapper and the `robotcode` arguments of the [options], `debug` and
- * [debugArguments].
+ * The arguments of a run after the bundled `robotcode`, as [words]: the global options as for the other `robotcode`
+ * commands, with the selected [profiles] but without the robotcode extra args, as in VS Code, then the default [paths]
+ * of the "Robot" settings page, which discovery passes too, the wrapper and the `robotcode` arguments of the [options],
+ * `debug` and [debugArguments].
  */
-internal fun runArguments(
+internal fun <T> runArguments(
     profiles: List<String>, paths: List<String>, debug: Boolean, port: Int, options: RunDebugOptions,
-    robotArguments: List<String>
-): List<String> {
-    return robotCodeArguments(
+    robotArguments: List<T>, words: RunWords<T>
+): List<T> {
+    val globalOptions = robotCodeArguments(
         extraArgs = listOf(), format = "", noColor = false, noPager = true, profiles = profiles,
         args = defaultPathArguments(paths) + wrapperArguments(options) +
-            ParametersListUtil.parse(options.robotCodeArguments) + listOf("debug") +
-            debugArguments(debug, port, options, robotArguments)
+            ParametersListUtil.parse(options.robotCodeArguments) + listOf("debug")
     )
+    return globalOptions.map(words.text) + debugArguments(debug, port, options, robotArguments, words)
 }
 
 /**
@@ -170,10 +178,9 @@ internal fun robotEnvironment(settings: RobotCodeProjectConfiguration.ProjectSta
 /** A port that the operating system has free now, for the debugger connection of a run. */
 internal fun freeDebugPort(): Int = ServerSocket(0).use { it.localPort }
 
-/** The reason why a run cannot use [interpreter], or null when it can. */
+/** The reason why a run cannot use [interpreter], or null when it can: a run inside a WSL distribution can. */
 internal fun interpreterRefusal(interpreter: PythonInterpreter): String? {
-    val remote = interpreter.kind == InterpreterKind.REMOTE || interpreter.kind == InterpreterKind.WSL
-    return if (remote) RobotCodeBundle.message("run.remoteInterpreter") else null
+    return if (interpreter.kind == InterpreterKind.REMOTE) RobotCodeBundle.message("run.remoteInterpreter") else null
 }
 
 @OptIn(ExperimentalUuidApi::class)
@@ -195,21 +202,116 @@ private fun initializeArguments() = InitializeRequestArguments().apply {
 }
 
 /**
+ * The arguments of `attach`: the debugger's `pathMappings` from [rootPairs], pairs of the IDE's root and the
+ * debuggee's root in the debugger's order, and nothing for a run without them.
+ */
+internal fun attachArguments(rootPairs: List<Pair<String, String>>): Map<String, Any> {
+    if (rootPairs.isEmpty()) {
+        return emptyMap()
+    }
+    val pairs = rootPairs.map { (local, remote) -> mapOf("localRoot" to local, "remoteRoot" to remote) }
+    return mapOf("pathMappings" to pairs)
+}
+
+/**
+ * A connection that ended before the debugger answered `initialize`: a target's forwarding accepts the connection at
+ * once and ends it again while the debugger does not listen yet.
+ */
+internal class DebuggerNotReachedException(cause: Throwable?) : Exception(cause)
+
+private const val INITIALIZE_POLL_MILLIS = 50L
+
+// the debugger's answer to `initialize`, or DebuggerNotReachedException when the connection fails or [connectionEnded]
+// before the answer
+private suspend fun initialize(server: IDebugProtocolServer, connectionEnded: () -> Boolean): Capabilities {
+    val request = try {
+        server.initialize(initializeArguments())
+    } catch (e: JsonRpcException) {
+        throw DebuggerNotReachedException(e)
+    }
+    val answered = withTimeoutOrNull(DEBUGGER_REQUEST_TIMEOUT_MILLIS) {
+        while (!request.isDone) {
+            // a cancel would go out on the ended connection
+            if (connectionEnded()) {
+                throw DebuggerNotReachedException(null)
+            }
+            delay(INITIALIZE_POLL_MILLIS)
+        }
+    }
+    if (answered == null) {
+        request.cancel(true)
+        throw DebuggerTimeoutException(DEBUGGER_REQUEST_TIMEOUT_MILLIS)
+    }
+    return try {
+        request.await()
+    } catch (e: JsonRpcException) {
+        throw DebuggerNotReachedException(e)
+    }
+}
+
+/**
+ * The input of a debugger connection through a target's forwarding, which may abort the connection instead of closing
+ * it: an abort ends the input as the end of the stream does, which the client takes as the end of the connection.
+ */
+internal class AbortAsEndInputStream(input: InputStream) : FilterInputStream(input) {
+    override fun read(): Int = try {
+        super.read()
+    } catch (_: SocketException) {
+        -1
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = try {
+        super.read(b, off, len)
+    } catch (_: SocketException) {
+        -1
+    }
+}
+
+/**
+ * Connects to the debugger of [handler]'s process at [endpoint] and starts [session] on the connection, all within
+ * [timeoutMillis]. When [session] throws [DebuggerNotReachedException], the connection is made again, because a
+ * target's forwarding accepts it before the debugger listens; when the time is up, [connectDebugger] says so and ends
+ * the process.
+ */
+internal suspend fun connectSession(
+    handler: ProcessHandler, endpoint: HostPort, timeoutMillis: Long, retryMillis: Long = CONNECT_RETRY_MILLIS,
+    localhostForwarding: Boolean = false, session: suspend (Socket) -> Unit
+) {
+    val deadline = System.currentTimeMillis() + timeoutMillis
+    while (true) {
+        val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(0)
+        val connection =
+            connectDebugger(handler, endpoint, remaining, retryMillis, localhostForwarding, timeoutMillis) ?: return
+        try {
+            session(connection)
+            return
+        } catch (_: DebuggerNotReachedException) {
+            connection.close()
+            delay(retryMillis)
+        }
+    }
+}
+
+/**
  * The DAP handshake with the RobotCode debugger, with one configuration phase before the run starts: [configure] sends
- * the breakpoints once the debugger has sent `initialized`, and the debugger is attached before `configurationDone`
- * starts Robot Framework, because only an attached debugger pauses the run at a stop.
+ * the breakpoints once the debugger has sent `initialized`, and the debugger is attached, with the path mappings of
+ * [rootPairs], before `configurationDone` starts Robot Framework, because only an attached debugger pauses the run at a
+ * stop. It throws [DebuggerNotReachedException] when the connection fails or [connectionEnded] before the debugger
+ * answered `initialize`.
  */
 internal suspend fun handshake(
     server: IDebugProtocolServer,
     client: RobotCodeDebugProtocolClient,
     configure: (suspend () -> Unit)?,
+    rootPairs: List<Pair<String, String>> = emptyList(),
     initializedTimeoutMillis: Long = 5000,
+    connectionEnded: () -> Boolean = { false },
 ) {
-    val capabilities = server.initialize(initializeArguments()).awaitRequest()
+    val capabilities = initialize(server, connectionEnded)
     // the debugger accepts configuration requests at any time after `initialize`, so a missing event only delays them
     withTimeoutOrNull(initializedTimeoutMillis) { client.initializedEvent.await() }
     configure?.invoke()
-    server.attach(emptyMap<String, Any>()).awaitRequest()
+    server.attach(attachArguments(rootPairs)).awaitRequest()
     if (capabilities.supportsConfigurationDoneRequest == true) {
         server.configurationDone(ConfigurationDoneArguments()).awaitRequest()
     }
@@ -223,18 +325,35 @@ private const val CONNECT_RETRY_MILLIS = 100L
 private const val MILLIS_PER_SECOND = 1000L
 
 /**
- * Connects to the debugger of [handler]'s process at [port], trying for at most [timeoutMillis]. When that fails while
- * the process still runs, says so in the run's console and ends the process. Returns the connection, or null.
+ * The console text of a run whose debugger did not accept the connection within [timeoutSeconds]; for a run that
+ * reaches its debugger through WSL's [localhostForwarding], it names the forwarding.
+ */
+internal fun notConnectedMessage(timeoutSeconds: Long, localhostForwarding: Boolean): String {
+    val key = if (localhostForwarding) "debugger.notConnected.wslForwarding" else "debugger.notConnected"
+    return RobotCodeBundle.message(key, timeoutSeconds)
+}
+
+/** Where the IDE reaches the debugger of a run that listens on [port] in [environment]. */
+internal fun debuggerEndpoint(environment: TargetEnvironment, port: Int): HostPort {
+    return environment.targetPortBindings[TargetPortBinding(null, port)]?.localEndpoint ?: HostPort("127.0.0.1", port)
+}
+
+/**
+ * Connects to the debugger of [handler]'s process at [endpoint], trying for at most [timeoutMillis]. When that fails
+ * while the process still runs, says so in the run's console, with the [connectionTimeoutMillis] of the run and naming
+ * WSL's [localhostForwarding] for a run that needs it, and ends the process. Returns the connection, or null.
  */
 internal suspend fun connectDebugger(
-    handler: ProcessHandler, port: Int, timeoutMillis: Long = DEBUGGER_CONNECT_TIMEOUT_SECONDS * MILLIS_PER_SECOND,
-    retryMillis: Long = CONNECT_RETRY_MILLIS
+    handler: ProcessHandler, endpoint: HostPort,
+    timeoutMillis: Long = DEBUGGER_CONNECT_TIMEOUT_SECONDS * MILLIS_PER_SECOND,
+    retryMillis: Long = CONNECT_RETRY_MILLIS, localhostForwarding: Boolean = false,
+    connectionTimeoutMillis: Long = timeoutMillis
 ): Socket? {
     val socket = withTimeoutOrNull(timeoutMillis) {
         var connected: Socket? = null
         while (connected == null) {
             connected = try {
-                withContext(Dispatchers.IO) { Socket("127.0.0.1", port) }
+                withContext(Dispatchers.IO) { Socket(endpoint.host, endpoint.port) }
             } catch (_: IOException) {
                 delay(retryMillis)
                 null
@@ -244,7 +363,7 @@ internal suspend fun connectDebugger(
     }
     if (socket == null && !handler.isProcessTerminated && !handler.isProcessTerminating) {
         handler.notifyTextAvailable(
-            RobotCodeBundle.message("debugger.notConnected", timeoutMillis / MILLIS_PER_SECOND) + "\n",
+            notConnectedMessage(connectionTimeoutMillis / MILLIS_PER_SECOND, localhostForwarding) + "\n",
             ProcessOutputTypes.SYSTEM
         )
         handler.destroyProcess()
@@ -254,17 +373,25 @@ internal suspend fun connectDebugger(
 
 /**
  * Starts a Robot Framework run through PyCharm's target-aware Python execution, so the configuration's interpreter,
- * environment, working directory and `PYTHONPATH` options apply, and connects to the RobotCode debugger of the run.
+ * environment, working directory and `PYTHONPATH` options apply, and connects to the RobotCode debugger of the run. A
+ * run with a WSL interpreter runs inside its distribution as [wslRun].
  */
-class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, environment: ExecutionEnvironment) :
-    PythonCommandLineState(config, environment), ProcessListener {
-    
+class RobotCodeRunProfileState internal constructor(
+    private val config: RobotCodeRunConfiguration,
+    environment: ExecutionEnvironment,
+    internal val wslRun: WslRun? = null,
+) : PythonCommandLineState(config, environment), ProcessListener {
+
     companion object {
-        val DEBUG_PORT: Key<Int> = Key.create("ROBOTCODE_DEBUG_PORT")
+        val DEBUG_ENDPOINT: Key<HostPort> = Key.create("ROBOTCODE_DEBUG_ENDPOINT")
+
+        /** The pairs of the IDE's and the distribution's roots of a run inside a WSL distribution. */
+        val WSL_ROOT_PAIRS: Key<List<Pair<String, String>>> = Key.create("ROBOTCODE_WSL_ROOT_PAIRS")
         const val TESTFRAMEWORK_NAME = "RobotCode"
     }
-    
-    val debugClient = RobotCodeDebugProtocolClient()
+
+    // the events of a WSL run carry the paths inside the distribution, which the client translates for the IDE
+    val debugClient = RobotCodeDebugProtocolClient(wslRun?.mapper?.let { mapper -> { mapper.toIde(it) ?: it } })
 
     // the coroutines of the run, which end with its process
     val runScope = RobotCodeRunScope()
@@ -323,44 +450,107 @@ class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, en
     
     override fun buildPythonExecution(helpersAwareRequest: HelpersAwareTargetEnvironmentRequest): PythonExecution {
         interpreterRefusal(pythonInterpreterOf(sdk))?.let { throw ExecutionException(it) }
-        
+
         val project = environment.project
         val debug = isDebugExecutor(environment.executor.id)
-        val testManager = project.testManger
-        // the macros of the stored values, expanded with the data context of the run
-        val configurator = ProgramParametersConfigurator()
         val settings = project.robotSettings
-        // the module of the configuration: its discovery, its roots and its profile selection
-        val module = config.module
-        val robotArguments = robotFrameworkArguments(
-            mergeRobotOptions(settings, config.options, project.ideRootPythonPath(settings, module)),
-            testManager.testItemsOf(module), testManager.supportsParseInclude(module),
-            expandPath = { configurator.expandPathAndMacros(it, config.module, project) ?: it },
-            parseArguments = { ProgramParametersConfigurator.expandMacrosAndParseParameters(it) }
-        )
-        // a port of its own for every run, so that runs started at the same time don't share one
+        val request = helpersAwareRequest.targetEnvironmentRequest
+        val words = commandWords(request)
+        val robotArguments = robotArguments(words)
+        // a port of its own for every run, so that runs started at the same time don't share one; the target forwards
+        // it to the IDE
         debugPort = freeDebugPort()
-        
+        request.targetPortBindings += TargetPortBinding(null, debugPort)
+
         return PythonScriptExecution().apply {
-            pythonScriptPath = Function { RobotCodeHelpers.robotCodePath.pathString }
+            pythonScriptPath = runScript(wslRun, words)
             additionalInterpreterParameters.addAll(listOf("-u", "-X", "utf8"))
             charset = Charsets.UTF_8
             // the module's selection as it is now, so that a change of it reaches existing configurations
             val profiles = config.runProfiles()
             val options = resolveRunDebugOptions(settings, config.options).also { runDebugOptions = it }
-            addParameters(runArguments(profiles, settings.robotPaths, debug, debugPort, options, robotArguments))
+            runArguments(profiles, settings.robotPaths, debug, debugPort, options, robotArguments, words)
+                .forEach { addParameter(it) }
             // PyCharm adds the configuration's environment variables and .env files afterwards, so they win
             robotEnvironment(settings).forEach { (name, value) -> addEnvironmentVariable(name, value) }
         }
     }
-    
+
+    /**
+     * The arguments for Robot Framework of the run, as [words]: the options of the configuration merged with the
+     * "Robot" settings page and the Python path entries of the module's roots, then the target.
+     */
+    internal fun <T> robotArguments(words: RunWords<T>): List<T> {
+        val project = environment.project
+        val testManager = project.testManger
+        val settings = project.robotSettings
+        // the module of the configuration: its discovery, its roots and its profile selection
+        val module = config.module
+        // the root entries as the IDE shows them; the words give them the form of the run's interpreter
+        return robotFrameworkArguments(
+            mergeRobotOptions(settings, config.options, project.ideRootPythonPath(settings, module)),
+            testManager.testItemsOf(module), testManager.supportsParseInclude(module), words,
+            parseArguments = { ProgramParametersConfigurator.expandMacrosAndParseParameters(it) }
+        )
+    }
+
+    /**
+     * The words of the run's command line: the macros of the stored paths expanded with the data context of the run,
+     * and each path as the run's interpreter sees it. A relative path stays relative to the working directory.
+     */
+    internal fun commandWords(request: TargetEnvironmentRequest): RunWords<Function<TargetEnvironment, String>> {
+        val project = environment.project
+        val configurator = ProgramParametersConfigurator()
+        val expand = { path: String -> configurator.expandPathAndMacros(path, config.module, project) ?: path }
+        val wsl = wslRun
+        val resolve: (String) -> Function<TargetEnvironment, String> = when {
+            wsl == null -> ::constantWord
+            wsl.interpreter.throughTarget -> { path -> targetPathWord(request, path) }
+            else -> { path -> constantWord(wslArgumentPath(wsl.mapper, path)) }
+        }
+        return RunWords(::constantWord) { resolve(expand(it)) }
+    }
+
+    // an absolute path as the target resolves it, through the SDK's path mappings or the request's upload roots, which
+    // the WSL target maps to the distribution's paths without copying
+    private fun targetPathWord(request: TargetEnvironmentRequest, path: String): Function<TargetEnvironment, String> {
+        val local = absolutePathOf(path) ?: return constantWord(path)
+        request.ensureUploadRoot(local)
+        return getTargetPath(request, local)
+    }
+
+    // the working directory of a WSL run: a WSL Python added as a local interpreter starts only in a folder of its
+    // distribution, so it gets the folder's UNC path inside the distribution; the target maps it for an interpreter
+    // added "On WSL"
+    override fun getPythonExecutionWorkingDir(
+        targetEnvironmentRequest: TargetEnvironmentRequest
+    ): Function<TargetEnvironment, String>? {
+        val wsl = wslRun ?: return super.getPythonExecutionWorkingDir(targetEnvironmentRequest)
+        val directory = config.workingDirectorySafe
+        if (wsl.interpreter.throughTarget) {
+            absolutePathOf(directory)?.let { targetEnvironmentRequest.ensureUploadRoot(it) }
+            return super.getPythonExecutionWorkingDir(targetEnvironmentRequest)
+        }
+        return constantWord(wsl.mapper.toUnc(directory) ?: directory)
+    }
+
     override fun createProcessHandler(
         process: Process, commandLine: String, targetEnvironment: TargetEnvironment,
         targetedCommandLine: TargetedCommandLine
-    ): ProcessHandler {
+    ): ProcessHandler = createRunProcessHandler(process, commandLine, targetEnvironment, targetedCommandLine)
+
+    /**
+     * The plugin's handler for the run's process on every target, so that Stop asks the debugger to end the run, with
+     * the endpoint where the IDE reaches the debugger.
+     */
+    internal fun createRunProcessHandler(
+        process: Process, commandLine: String, targetEnvironment: TargetEnvironment,
+        targetedCommandLine: TargetedCommandLine
+    ): RobotCodeProcessHandler {
         val handler = RobotCodeProcessHandler(process, commandLine, targetedCommandLine.charset, ::requestTerminate)
         processHandler = handler
-        handler.putUserData(DEBUG_PORT, debugPort)
+        handler.putUserData(DEBUG_ENDPOINT, debuggerEndpoint(targetEnvironment, debugPort))
+        wslRun?.let { handler.putUserData(WSL_ROOT_PAIRS, it.mapper.rootPairs) }
         // the run scope first, so that the end of the process cancels it before processTerminated below looks for a
         // connection to close
         handler.addProcessListener(runScope)
@@ -430,36 +620,55 @@ class RobotCodeRunProfileState(private val config: RobotCodeRunConfiguration, en
     // ends first cancels it
     override fun startNotified(event: ProcessEvent) {
         val handler = event.processHandler
-        val port = handler.getUserData(DEBUG_PORT) ?: return
+        val endpoint = handler.getUserData(DEBUG_ENDPOINT) ?: return
         val timeoutSeconds = runDebugOptions?.connectionTimeoutSeconds ?: DEBUGGER_CONNECT_TIMEOUT_SECONDS
+        // a WSL Python added as a local interpreter listens inside the distribution, which only WSL's localhost
+        // forwarding makes reachable
+        val localhostForwarding = wslRun?.interpreter?.throughTarget == false
         runScope.scope.launch {
-            val connection = connectDebugger(handler, port, timeoutSeconds * MILLIS_PER_SECOND) ?: return@launch
-            val launcher = DebugLauncher.createLauncher(
-                debugClient,
-                IRobotCodeDebugProtocolServer::class.java,
-                connection.getInputStream(),
-                connection.getOutputStream()
+            connectSession(
+                handler, endpoint, timeoutSeconds * MILLIS_PER_SECOND, localhostForwarding = localhostForwarding
+            ) { connection -> startSession(connection) }
+        }
+    }
+
+    // the session with the debugger on [connection]; a WSL run's connection goes through a forwarding
+    private suspend fun startSession(connection: Socket) {
+        val input = connection.getInputStream().let { if (wslRun != null) AbortAsEndInputStream(it) else it }
+        val launcher = DebugLauncher.createLauncher(
+            debugClient, IRobotCodeDebugProtocolServer::class.java, input, connection.getOutputStream()
+        )
+        val server = launcher.remoteProxy
+        val job = currentCoroutineContext()[Job]
+        // a process that ended while the connection was made found no connection to close in `processTerminated`
+        synchronized(this) {
+            if (job?.isActive == false) {
+                connection.close()
+                return
+            }
+            socket = connection
+            connectedServer = server
+        }
+        debugServer = server
+        debugClient.server = server
+        val listening = launcher.startListening()
+        try {
+            handshake(
+                server, debugClient, configuration, wslRun?.mapper?.rootPairs.orEmpty(),
+                connectionEnded = { listening.isDone }
             )
-            val server = launcher.remoteProxy
-            // a process that ended while the connection was made found no connection to close in `processTerminated`
-            synchronized(this@RobotCodeRunProfileState) {
-                if (!isActive) {
-                    connection.close()
-                    return@launch
-                }
-                socket = connection
-                connectedServer = server
+        } catch (e: DebuggerNotReachedException) {
+            synchronized(this) {
+                socket = null
+                connectedServer = null
             }
-            debugServer = server
-            debugClient.server = server
-            launcher.startListening()
-            try {
-                handshake(server, debugClient, configuration)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger<RobotCodeRunProfileState>().warn("The handshake with the RobotCode debugger failed", e)
-            }
+            debugServer = null
+            debugClient.server = null
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger<RobotCodeRunProfileState>().warn("The handshake with the RobotCode debugger failed", e)
         }
     }
     

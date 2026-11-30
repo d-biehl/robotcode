@@ -17,6 +17,8 @@ You debug tests from the same places you run them: **Debug** at a run marker or 
   full
 />
 
+Debugging works the same with a WSL interpreter: the run stops at the breakpoints in the files of the project, and its frames open those files. WSL interpreters need PyCharm Professional. From PyCharm 2026.3 on, a Python of the distribution chosen with **Add Local Interpreter** works too; its runs reach their debugger through the localhost forwarding of WSL, and when that forwarding is off, a debug run ends with a message that names it.
+
 ## Breakpoints
 
 A click in the gutter of a `.robot` or `.resource` file, or **Run | Toggle Breakpoint | Line Breakpoint** (<kbd>Ctrl+F8</kbd>, <kbd>Cmd+F8</kbd> on macOS), sets a breakpoint on the line. A right-click on the breakpoint edits its condition, and **More** there, or **Run | View Breakpoints...**, shows all its options:
@@ -72,6 +74,8 @@ Many keywords run Python code, from a library of your project or an installed on
 **Attach Python** is off by default. Switch it on for all Robot Framework run configurations of the project on the settings page **Debug**, see [Configuration](/guides/pycharm/configuration/#the-settings-pages). For a single run configuration, add **Attach Python** under **Modify options**, group **Run & Debug**, and choose **On** or **Off**; **Project default** follows the settings page.
 
 Then set breakpoints in the library's Python file with a click in the gutter, as in any Python file, and start the test with **Debug**.
+
+**Attach Python** works with WSL interpreters too, which need PyCharm Professional, also with a Python of the distribution chosen with **Add Local Interpreter** from PyCharm 2026.3 on: PyCharm's Python debugger then runs inside the distribution, and the Python frames open the files of the project.
 
 PyCharm's Python exception breakpoints, under **Run | View Breakpoints...**, work too. One with **On raise** also stops at the exceptions that Robot Framework, RobotCode and the Python standard library raise and catch themselves; switch on **Ignore library files** to stop only in the code of your project.
 

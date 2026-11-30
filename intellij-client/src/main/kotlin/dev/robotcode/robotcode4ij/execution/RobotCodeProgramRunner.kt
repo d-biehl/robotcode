@@ -13,10 +13,21 @@ import com.intellij.execution.ui.RunContentDescriptor
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.util.Computable
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import org.jetbrains.concurrency.AsyncPromise
 import org.jetbrains.concurrency.Promise
 import org.jetbrains.concurrency.rejectedPromise
+
+/**
+ * Runs [block] with a progress indicator in the thread, which PyCharm's WSL target needs to start a process: it waits
+ * with `runBlockingCancellable`.
+ */
+internal fun <T> withProgressIndicator(block: () -> T): T {
+    return ProgressManager.getInstance().runProcess(Computable { block() }, EmptyProgressIndicator())
+}
 
 /**
  * Starts the run of [state] on a background thread, because preparing the interpreter and its environment must not run
@@ -32,7 +43,7 @@ internal fun startInBackground(
     val application = ApplicationManager.getApplication()
     application.executeOnPooledThread {
         val result = try {
-            state.execute(environment.executor)
+            withProgressIndicator { state.execute(environment.executor) }
         } catch (e: Throwable) {
             promise.setError(e)
             return@executeOnPooledThread

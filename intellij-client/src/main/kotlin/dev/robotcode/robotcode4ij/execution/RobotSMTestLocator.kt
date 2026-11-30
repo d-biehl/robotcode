@@ -43,12 +43,27 @@ private fun currentLine(project: Project, file: VirtualFile, longname: String?):
     return suite.children?.firstOrNull { it.longname == longname }?.range?.start?.line?.toInt()
 }
 
-// the URL of a result's file and line, from the path of its location URL `robotcode://<file>?line=<line>`
-private fun resultUrl(path: String) = Urls.parse("file://$path", true)
+/** The file of a result and its line, counted from 0, which suites and older results do not have. */
+internal data class ResultLocation(val path: String, val line: Int?)
+
+private val SLASH_AND_DRIVE_PATH = Regex("/[A-Za-z]:.*")
+
+/**
+ * The file and line of a result from the [path] of its location URL `robotcode://<file>?line=<line>`. The URL puts a
+ * slash before the file's path, `///wsl.localhost/…` for a UNC path, `/C:/…` for a drive path and `//home/…` for a
+ * POSIX path, which the file's path does not keep.
+ */
+internal fun resultLocation(path: String): ResultLocation? {
+    val url = Urls.parse("file://$path", true) ?: return null
+    val line = url.parameters?.drop(1)?.split("&")?.firstOrNull { it.startsWith("line=") }?.substring(5)
+        ?.toIntOrNull()
+    val filePath = url.path.let { if (it.startsWith("//") || SLASH_AND_DRIVE_PATH.matches(it)) it.drop(1) else it }
+    return ResultLocation(filePath, line)
+}
 
 /** The file of a result with the location URL [locationUrl]. */
 internal fun resultSourcePath(locationUrl: String): String? =
-    resultUrl(VirtualFileManager.extractPath(locationUrl))?.path
+    resultLocation(VirtualFileManager.extractPath(locationUrl))?.path
 
 // reads files, documents and the discovery result, not the indexes, so results keep Run and Jump to Source while the
 // IDE indexes
@@ -62,10 +77,8 @@ class RobotSMTestLocator : SMTestLocator, DumbAware {
         protocol: String, path: String, metainfo: String?, project: Project, scope: GlobalSearchScope
     ): MutableList<Location<PsiElement>> {
 
-        val uri = resultUrl(path) ?: return mutableListOf()
-        val line = uri.parameters?.drop(1)?.split("&")?.firstOrNull { it.startsWith("line=") }?.substring(5)
-            ?.toIntOrNull()
-        val virtualFile = LocalFileSystem.getInstance().findFileByPath(uri.path) ?: return mutableListOf()
+        val (filePath, line) = resultLocation(path) ?: return mutableListOf()
+        val virtualFile = LocalFileSystem.getInstance().findFileByPath(filePath) ?: return mutableListOf()
 
         // folder suites carry their folder as source
         val psiManager = PsiManager.getInstance(project)

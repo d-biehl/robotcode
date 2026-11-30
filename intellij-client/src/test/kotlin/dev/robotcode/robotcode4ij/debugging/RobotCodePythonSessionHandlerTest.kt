@@ -1,6 +1,7 @@
 package dev.robotcode.robotcode4ij.debugging
 
 import com.intellij.execution.process.NopProcessHandler
+import com.jetbrains.python.debugger.PositionConverterProvider
 import dev.robotcode.robotcode4ij.execution.RobotCodeStopPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,5 +88,12 @@ class RobotCodePythonSessionHandlerTest {
 
         assertTrue(late.waitFor(5000))
         assertEquals(1, late.exitCode)
+    }
+
+    // PyDebugProcess keeps its local converter for a handler that provides none
+    @Test
+    fun theHandlerOfALocalRunProvidesNoPathMappings() {
+        assertFalse(python is PositionConverterProvider)
+        assertTrue(RobotCodeWslPythonSessionHandler(run, run.policy.settled, listOf()) is PositionConverterProvider)
     }
 }

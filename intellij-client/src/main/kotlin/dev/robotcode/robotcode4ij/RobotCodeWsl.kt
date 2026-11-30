@@ -1,5 +1,6 @@
 package dev.robotcode.robotcode4ij
 
+import com.intellij.execution.CantRunException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.ProcessOutput
 import com.intellij.execution.target.TargetBasedSdkAdditionalData
@@ -62,8 +63,24 @@ internal class WslPathMapper(
         return root.idePrefix + wslPath.drop(root.wslPrefix.length).replace('/', '\\')
     }
 
+    /**
+     * The UNC path of [idePath] inside the distribution, for example `\\wsl.localhost\Ubuntu\mnt\c\work\p` for
+     * `C:\work\p`, or null when the distribution cannot reach it.
+     */
+    fun toUnc(idePath: String): String? {
+        return toWsl(idePath)?.let { roots.first().idePrefix + it.removePrefix("/").replace('/', '\\') }
+    }
+
     /** The values of the server's `--path-mapping` options, the IDE's URI root and the distribution's path root. */
     val pathMappingOptions: List<String> get() = roots.map { "${it.clientUri}=${it.wslPrefix}" }
+
+    /**
+     * The roots as pairs of the IDE's root, for example `\\wsl.localhost\Ubuntu\` or `C:\`, and the distribution's
+     * root, `/` or `/mnt/c/`, the longest root of the distribution first, for debuggers that take the first pair that
+     * contains a path.
+     */
+    val rootPairs: List<Pair<String, String>>
+        get() = roots.sortedByDescending { it.wslPrefix.length }.map { it.idePrefix to it.wslPrefix }
 
     companion object {
         /**
@@ -96,8 +113,30 @@ internal fun existingDriveLetters(): List<Char> {
  * distribution's [mountRoot]. A folder on a drive gets the platform's own prefix for WSL paths.
  */
 internal fun wslPathMapperOf(folder: String, wsl: WslInterpreter, mountRoot: String): WslPathMapper {
-    val defaultPrefix = if (SystemInfo.isWin11OrNewer) "\\\\wsl.localhost\\" else "\\\\wsl$\\"
-    return WslPathMapper.forFolder(folder, wsl.distribution.msId, defaultPrefix, mountRoot, existingDriveLetters())
+    return WslPathMapper.forFolder(folder, wsl.distribution.msId, defaultWslPrefix(), mountRoot, existingDriveLetters())
+}
+
+/** The platform's own prefix of the paths inside a WSL distribution. */
+internal fun defaultWslPrefix(): String = if (SystemInfo.isWin11OrNewer) "\\\\wsl.localhost\\" else "\\\\wsl$\\"
+
+/**
+ * The mapper of a run inside the distribution [distributionId] in the [workingDirectory], an IDE path, with the
+ * distribution's [mountRoot]. It throws [CantRunException] with the run configuration's text when the distribution
+ * cannot reach the working directory.
+ */
+internal fun wslRunPathMapper(
+    workingDirectory: String,
+    distributionId: String,
+    mountRoot: String,
+    defaultPrefix: String = defaultWslPrefix(),
+    driveLetters: Collection<Char> = existingDriveLetters()
+): WslPathMapper {
+    val mapper = WslPathMapper.forFolder(workingDirectory, distributionId, defaultPrefix, mountRoot, driveLetters)
+    if (mapper.toWsl(workingDirectory) == null) {
+        val result = EnvironmentResult.WslFolderNotReachable(distributionId)
+        throw CantRunException(result.messageFor(InterpreterOwner.RunConfiguration))
+    }
+    return mapper
 }
 
 /**
@@ -234,8 +273,13 @@ internal fun wslCommandLine(
     return distribution.patchCommandLine(commandLine, project, options)
 }
 
-/** The distribution of a WSL interpreter and the interpreter's path inside it. */
-internal data class WslInterpreter(val distribution: WSLDistribution, val interpreterPath: String)
+/**
+ * The distribution of a WSL interpreter and the interpreter's path inside it. PyCharm starts an interpreter added "On
+ * WSL" [throughTarget], its WSL target, and a WSL Python added as a local interpreter as a local process.
+ */
+internal data class WslInterpreter(
+    val distribution: WSLDistribution, val interpreterPath: String, val throughTarget: Boolean
+)
 
 /**
  * The WSL distribution and the interpreter path of [sdk], or null when it is no WSL interpreter: an interpreter added
@@ -250,8 +294,8 @@ internal fun wslInterpreterOf(sdk: Sdk?): WslInterpreter? {
         if (distribution == null || interpreterPath == null) {
             return null
         }
-        return WslInterpreter(distribution, interpreterPath)
+        return WslInterpreter(distribution, interpreterPath, throughTarget = true)
     }
     val path = sdk?.homePath?.let { WslPath.parseWindowsUncPath(it) } ?: return null
-    return WslInterpreter(path.distribution, path.linuxPath)
+    return WslInterpreter(path.distribution, path.linuxPath, throughTarget = false)
 }

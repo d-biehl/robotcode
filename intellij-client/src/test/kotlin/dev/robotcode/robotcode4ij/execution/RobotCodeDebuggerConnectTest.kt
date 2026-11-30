@@ -3,6 +3,7 @@ package dev.robotcode.robotcode4ij.execution
 import com.intellij.execution.process.NopProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
+import com.intellij.execution.target.HostPort
 import com.intellij.openapi.util.Key
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 class RobotCodeDebuggerConnectTest {
+
+    private fun local(port: Int) = HostPort("127.0.0.1", port)
 
     // a started process that records what is written to its console
     private class StartedProcess {
@@ -43,7 +46,9 @@ class RobotCodeDebuggerConnectTest {
     fun aDebuggerThatDoesNotAcceptTheConnectionEndsTheProcessWithAMessage() {
         val process = StartedProcess()
 
-        val socket = runBlocking { connectDebugger(process.handler, unusedPort, timeoutMillis = 300, retryMillis = 50) }
+        val socket = runBlocking {
+            connectDebugger(process.handler, local(unusedPort), timeoutMillis = 300, retryMillis = 50)
+        }
 
         assertNull(socket)
         assertTrue(process.handler.waitFor(5000))
@@ -59,7 +64,7 @@ class RobotCodeDebuggerConnectTest {
         val run = RobotCodeRunScope()
         process.handler.addProcessListener(run)
 
-        val connect = run.scope.async { connectDebugger(process.handler, unusedPort, timeoutMillis = 60_000) }
+        val connect = run.scope.async { connectDebugger(process.handler, local(unusedPort), timeoutMillis = 60_000) }
         process.handler.destroyProcess()
 
         runBlocking { withTimeout(5000) { connect.join() } }
@@ -76,7 +81,9 @@ class RobotCodeDebuggerConnectTest {
             ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).also { it.accept().close() }
         }, CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS))
 
-        val socket = runBlocking { connectDebugger(process.handler, port, timeoutMillis = 5000, retryMillis = 50) }
+        val socket = runBlocking {
+            connectDebugger(process.handler, local(port), timeoutMillis = 5000, retryMillis = 50)
+        }
 
         assertNotNull(socket)
         socket?.close()

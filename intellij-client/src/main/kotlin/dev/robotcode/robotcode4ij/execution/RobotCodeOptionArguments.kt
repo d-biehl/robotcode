@@ -7,52 +7,66 @@ import dev.robotcode.robotcode4ij.testing.RobotCodeTestItem
 private val splitArguments: (String) -> List<String> = { ParametersListUtil.parse(it) }
 
 /**
+ * How a run passes the words of its command line: [text] passes a word as it is, [path] passes a path of the IDE as the
+ * path of the same file for the run's interpreter.
+ */
+internal class RunWords<T>(val text: (String) -> T, val path: (String) -> T) {
+    companion object {
+        /** The words as they are, with each path through [path]. */
+        fun plain(path: (String) -> String = { it }): RunWords<String> = RunWords({ it }, path)
+    }
+}
+
+/**
  * The arguments for Robot Framework that the options of a configuration pass, in the order of VS Code's launcher:
  * languages, mode, dry run, output directory, Python path, variable files, variables, include tags and exclude tags,
  * then the robot arguments. Unset values and blank entries pass nothing. The output directory, the Python path and the
- * variable files go through [expandPath], and [parseArguments] expands and splits the robot arguments.
+ * variable files are paths of the [words], and [parseArguments] expands and splits the robot arguments.
  */
-internal fun optionArguments(
+internal fun <T> optionArguments(
     options: RobotCodeRunConfigurationOptions,
-    expandPath: (String) -> String = { it },
+    words: RunWords<T>,
     parseArguments: (String) -> List<String> = splitArguments
-): List<String> {
+): List<T> {
     fun List<String>.entries() = map { it.trim() }.filter { it.isNotEmpty() }
 
     return buildList {
-        options.languages.entries().forEach { addAll(listOf("--language", it)) }
+        fun text(vararg values: String) = values.forEach { add(words.text(it)) }
+        fun pathOption(name: String, path: String) {
+            text(name)
+            add(words.path(path))
+        }
+
+        options.languages.entries().forEach { text("--language", it) }
         when (options.mode) {
-            RobotRunMode.RPA -> add("--rpa")
-            RobotRunMode.NORPA -> add("--norpa")
+            RobotRunMode.RPA -> text("--rpa")
+            RobotRunMode.NORPA -> text("--norpa")
             RobotRunMode.INHERIT -> {}
         }
         if (options.dryRun) {
-            add("--dryrun")
+            text("--dryrun")
         }
-        options.outputDir?.takeIf { it.isNotBlank() }?.let { addAll(listOf("-d", expandPath(it))) }
-        options.pythonPath.entries().forEach { addAll(listOf("-P", expandPath(it))) }
-        options.variableFiles.entries().forEach { addAll(listOf("-V", expandPath(it))) }
-        options.variables.filterKeys { it.isNotBlank() }.forEach { (name, value) ->
-            addAll(listOf("-v", "$name:$value"))
-        }
-        options.includeTags.entries().forEach { addAll(listOf("-i", it)) }
-        options.excludeTags.entries().forEach { addAll(listOf("-e", it)) }
-        options.robotArguments?.takeIf { it.isNotBlank() }?.let { addAll(parseArguments(it)) }
+        options.outputDir?.takeIf { it.isNotBlank() }?.let { pathOption("-d", it) }
+        options.pythonPath.entries().forEach { pathOption("-P", it) }
+        options.variableFiles.entries().forEach { pathOption("-V", it) }
+        options.variables.filterKeys { it.isNotBlank() }.forEach { (name, value) -> text("-v", "$name:$value") }
+        options.includeTags.entries().forEach { text("-i", it) }
+        options.excludeTags.entries().forEach { text("-e", it) }
+        options.robotArguments?.takeIf { it.isNotBlank() }?.let { parseArguments(it).forEach { word -> text(word) } }
     }
 }
 
 /**
  * The arguments for Robot Framework of a run: the options of the configuration, then the arguments of its target, which
- * are the selection arguments or the paths. Paths go through [expandPath], the robot arguments through
- * [parseArguments].
+ * are the selection arguments or the paths, as [words]. The robot arguments go through [parseArguments].
  */
-internal fun robotFrameworkArguments(
+internal fun <T> robotFrameworkArguments(
     options: RobotCodeRunConfigurationOptions,
     model: Array<RobotCodeTestItem>,
     supportsParseInclude: Boolean,
-    expandPath: (String) -> String = { it },
+    words: RunWords<T>,
     parseArguments: (String) -> List<String> = splitArguments
-): List<String> {
-    return optionArguments(options, expandPath, parseArguments) +
-        targetArguments(options, model, supportsParseInclude, expandPath)
+): List<T> {
+    return optionArguments(options, words, parseArguments) +
+        targetArguments(options, model, supportsParseInclude, words)
 }

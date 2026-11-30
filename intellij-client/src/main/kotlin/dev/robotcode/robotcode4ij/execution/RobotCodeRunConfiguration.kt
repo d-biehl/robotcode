@@ -22,8 +22,11 @@ import com.intellij.refactoring.listeners.RefactoringElementListener
 import com.intellij.util.IncorrectOperationException
 import com.jetbrains.python.run.AbstractPythonRunConfiguration
 import com.jetbrains.python.run.DebugAwareConfiguration
+import dev.robotcode.robotcode4ij.EnvironmentResult
 import dev.robotcode.robotcode4ij.EnvironmentState
+import dev.robotcode.robotcode4ij.InterpreterKind
 import dev.robotcode.robotcode4ij.InterpreterOwner
+import dev.robotcode.robotcode4ij.PythonInterpreter
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.actions.RobotCodeConfigurePythonInterpreterAction
 import dev.robotcode.robotcode4ij.configuration.ProfileList
@@ -36,6 +39,8 @@ import dev.robotcode.robotcode4ij.firstModule
 import dev.robotcode.robotcode4ij.moduleFolder
 import dev.robotcode.robotcode4ij.robotModules
 import dev.robotcode.robotcode4ij.testing.testManger
+import dev.robotcode.robotcode4ij.wslInterpreterOf
+import dev.robotcode.robotcode4ij.wslRunPathMapper
 import org.jdom.Element
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
@@ -78,7 +83,20 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
         val interpreter = pythonInterpreterOf(sdk)
         interpreterRefusal(interpreter)?.let { throw CantRunException(it) }
         project.robotCodeEnvironment.ensureUsableForRun(interpreter)
-        return RobotCodeRunProfileState(this, environment)
+        return RobotCodeRunProfileState(this, environment, wslRunOf(interpreter))
+    }
+
+    // a run with a WSL interpreter maps its paths from its working directory, which its distribution must reach
+    private fun wslRunOf(interpreter: PythonInterpreter): WslRun? {
+        if (interpreter.kind != InterpreterKind.WSL) {
+            return null
+        }
+        val wsl = wslInterpreterOf(sdk) ?: return null
+        val notCopied = EnvironmentResult.WslBundledFilesNotCopied(wsl.distribution.msId)
+        val setup = project.robotCodeEnvironment.wslSetupOf(interpreter)
+            ?: throw CantRunException(notCopied.messageFor(InterpreterOwner.RunConfiguration))
+        val mapper = wslRunPathMapper(workingDirectorySafe, wsl.distribution.msId, setup.mountRoot)
+        return WslRun(wsl, setup.bundledPath, mapper)
     }
 
     // Only the first problem is reported, and only an error keeps the configuration from running, so errors come

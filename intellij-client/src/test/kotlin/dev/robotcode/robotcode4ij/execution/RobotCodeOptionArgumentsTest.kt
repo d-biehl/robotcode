@@ -6,6 +6,8 @@ import org.junit.Test
 
 class RobotCodeOptionArgumentsTest {
 
+    private val plain = RunWords.plain()
+
     private fun options(setup: RobotCodeRunConfigurationOptions.() -> Unit) =
         RobotCodeRunConfigurationOptions().apply(setup)
 
@@ -26,7 +28,7 @@ class RobotCodeOptionArgumentsTest {
             options { robotArguments = "--loglevel DEBUG" } to listOf("--loglevel", "DEBUG"),
         )
         for ((options, expected) in table) {
-            assertEquals(expected, optionArguments(options))
+            assertEquals(expected, optionArguments(options, words = plain))
         }
     }
 
@@ -50,13 +52,13 @@ class RobotCodeOptionArgumentsTest {
                 "--language", "de", "--rpa", "--dryrun", "-d", "out2", "-P", "lib", "-V", "vars.py", "-v", "NAME:x",
                 "-i", "smoke", "-e", "slow", "--loglevel", "DEBUG"
             ),
-            optionArguments(options)
+            optionArguments(options, words = plain)
         )
     }
 
     @Test
     fun unsetValuesAndBlankEntriesPassNothing() {
-        assertEquals(listOf<String>(), optionArguments(RobotCodeRunConfigurationOptions()))
+        assertEquals(listOf<String>(), optionArguments(RobotCodeRunConfigurationOptions(), words = plain))
         val blank = options {
             robotArguments = "  "
             outputDir = " "
@@ -64,7 +66,7 @@ class RobotCodeOptionArgumentsTest {
             variables = linkedMapOf("" to "x", " " to "y")
             includeTags = mutableListOf("")
         }
-        assertEquals(listOf<String>(), optionArguments(blank))
+        assertEquals(listOf<String>(), optionArguments(blank, words = plain))
     }
 
     @Test
@@ -81,7 +83,7 @@ class RobotCodeOptionArgumentsTest {
                 "-d", "C:\\Robot Out", "-V", "C:\\My Vars\\vars.py", "-v", "URL:http://host:8080/a b",
                 "--metadata", "Build:1 2"
             ),
-            optionArguments(options)
+            optionArguments(options, words = plain)
         )
     }
 
@@ -102,7 +104,7 @@ class RobotCodeOptionArgumentsTest {
 
     private fun expandedArguments(options: RobotCodeRunConfigurationOptions) = robotFrameworkArguments(
         options, arrayOf(), supportsParseInclude = true,
-        expandPath = { it.replace("\$X\$", "/path") },
+        words = RunWords.plain { it.replace("\$X\$", "/path") },
         parseArguments = { ParametersListUtil.parse(it.replace("\$X\$", "/args")) }
     )
 

@@ -11,6 +11,8 @@ import org.junit.rules.TemporaryFolder
 
 class RobotCodeRunTargetTest {
 
+    private val plain = RunWords.plain()
+
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
@@ -90,7 +92,7 @@ class RobotCodeRunTargetTest {
         )
         for ((case, expected) in cases) {
             val (name, options, model) = case
-            assertEquals(name, expected, targetArguments(options, model, supportsParseInclude = true))
+            assertEquals(name, expected, targetArguments(options, model, supportsParseInclude = true, words = plain))
         }
     }
 
@@ -102,21 +104,21 @@ class RobotCodeRunTargetTest {
             listOf("--no-pager", "-dp", ".", "debug", "--no-debug", "--tcp", "6613", "--") + selection,
             runArguments(
                 listOf(), paths = listOf(), debug = false, port = 6613, options = defaultRunDebugOptions,
-                robotArguments = selection
+                robotArguments = selection, words = plain
             )
         )
         assertEquals(
             listOf("--no-pager", "-p", "dev", "-dp", ".", "debug", "--tcp", "6612", "--", "tests"),
             runArguments(
                 listOf("dev"), paths = listOf(), debug = true, port = 6612, options = defaultRunDebugOptions,
-                robotArguments = listOf("tests")
+                robotArguments = listOf("tests"), words = plain
             )
         )
         assertEquals(
             listOf("--no-pager", "-p", "dev", "-p", "ci", "-dp", ".", "debug", "--no-debug", "--tcp", "6612"),
             runArguments(
                 listOf("dev", "ci"), paths = listOf(), debug = false, port = 6612, options = defaultRunDebugOptions,
-                robotArguments = listOf()
+                robotArguments = listOf(), words = plain
             )
         )
     }
@@ -143,12 +145,12 @@ class RobotCodeRunTargetTest {
                 listOf("--", "--rpa", "--loglevel", "DEBUG") + selectionArguments),
         )
         for ((name, options, expected) in cases) {
-            val arguments = robotFrameworkArguments(options, model, supportsParseInclude = true)
+            val arguments = robotFrameworkArguments(options, model, supportsParseInclude = true, words = plain)
             assertEquals(
                 name, head + expected,
                 runArguments(
                     listOf(), paths = listOf(), debug = false, port = 6612, options = defaultRunDebugOptions,
-                    robotArguments = arguments
+                    robotArguments = arguments, words = plain
                 )
             )
         }
@@ -175,12 +177,12 @@ class RobotCodeRunTargetTest {
         )
         for ((name, options, expected) in cases) {
             val merged = mergeRobotOptions(page, options)
-            val arguments = robotFrameworkArguments(merged, model, supportsParseInclude = true)
+            val arguments = robotFrameworkArguments(merged, model, supportsParseInclude = true, words = plain)
             assertEquals(
                 name, head + expected,
                 runArguments(
                     listOf(), page.robotPaths, debug = false, port = 6612, options = defaultRunDebugOptions,
-                    robotArguments = arguments
+                    robotArguments = arguments, words = plain
                 )
             )
         }
@@ -213,7 +215,7 @@ class RobotCodeRunTargetTest {
             listOf("--no-pager", "-p", "ci", "-dp", ".", "debug", "--no-debug", "--tcp", "6612"),
             runArguments(
                 profiles, paths = listOf(), debug = false, port = 6612, options = defaultRunDebugOptions,
-                robotArguments = listOf()
+                robotArguments = listOf(), words = plain
             )
         )
     }

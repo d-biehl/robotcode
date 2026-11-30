@@ -181,6 +181,25 @@ class RobotCodeTestEventsConverterTest : BasePlatformTestCase() {
         assertEquals(8, awaitedOutput)
     }
 
+    // the events of a run inside a WSL distribution carry the distribution's paths, which the client translates
+    fun testTheLocationOfATranslatedTestIsTheUrlOfItsRunMarker() {
+        val inside = "/home/u/p/suite.robot"
+        val wslClient = RobotCodeDebugProtocolClient { if (it == inside) source else it }
+        val wslProcessor = RecordingProcessor()
+        val wslConverter = RobotOutputToGeneralTestEventsConverter("RobotCode", wslClient) {}
+        wslConverter.setProcessor(wslProcessor)
+        try {
+            wslConverter.startTesting()
+            wslClient.robotStarted(suite().apply { attributes.source = inside })
+            wslClient.robotStarted(test("t1", "First", 5).apply { attributes.source = inside })
+
+            // the run marker of the test builds its URL from the discovered source, which is the IDE's path
+            assertEquals("testStarted First t1 s1 ${url(4)} Suite.First", wslProcessor.calls.last())
+        } finally {
+            wslConverter.dispose()
+        }
+    }
+
     fun testAFailureInAKeywordCarriesTheFailedKeywordsAsItsStackTrace() {
         val resource = Path.of(System.getProperty("java.io.tmpdir"), "common.resource").toString()
         val failed = test("t1", "First", 5, "FAIL", "Hello, Robot != Hello, World", 4).copy(

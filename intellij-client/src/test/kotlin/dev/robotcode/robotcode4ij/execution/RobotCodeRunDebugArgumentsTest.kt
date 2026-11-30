@@ -10,6 +10,8 @@ import org.junit.Test
 
 class RobotCodeRunDebugArgumentsTest {
 
+    private val plain = RunWords.plain()
+
     private fun resolved(values: RobotCodeRunConfigurationOptions.() -> Unit): RunDebugOptions {
         val configuration = RobotCodeRunConfigurationOptions().apply(values)
         return resolveRunDebugOptions(RobotCodeProjectConfiguration.ProjectState(), configuration)
@@ -26,8 +28,8 @@ class RobotCodeRunDebugArgumentsTest {
 
         assertTrue(debug)
         assertFalse(run)
-        assertFalse("--no-debug" in debugArguments(debug, 5000, defaultRunDebugOptions, listOf()))
-        assertTrue("--no-debug" in debugArguments(run, 5000, defaultRunDebugOptions, listOf()))
+        assertFalse("--no-debug" in debugArguments(debug, 5000, defaultRunDebugOptions, listOf(), words = plain))
+        assertTrue("--no-debug" in debugArguments(run, 5000, defaultRunDebugOptions, listOf(), words = plain))
     }
 
     @Test
@@ -58,7 +60,9 @@ class RobotCodeRunDebugArgumentsTest {
         fun assertPassed(expected: List<String>, change: RobotCodeRunConfigurationOptions.() -> Unit) {
             assertEquals(
                 listOf("--tcp", "6612") + expected,
-                debugArguments(debug = true, port = 6612, options = resolved(change), robotArguments = listOf())
+                debugArguments(
+                    debug = true, port = 6612, options = resolved(change), robotArguments = listOf(), words = plain
+                )
             )
         }
 
@@ -83,11 +87,11 @@ class RobotCodeRunDebugArgumentsTest {
 
         assertEquals(
             listOf("--tcp", "6612", "--stop-on-entry"),
-            debugArguments(debug = true, port = 6612, options = options, robotArguments = listOf())
+            debugArguments(debug = true, port = 6612, options = options, robotArguments = listOf(), words = plain)
         )
         assertEquals(
             listOf("--no-debug", "--tcp", "6612"),
-            debugArguments(debug = false, port = 6612, options = options, robotArguments = listOf())
+            debugArguments(debug = false, port = 6612, options = options, robotArguments = listOf(), words = plain)
         )
     }
 
@@ -113,7 +117,7 @@ class RobotCodeRunDebugArgumentsTest {
             ),
             runArguments(
                 listOf(), paths = listOf(), debug = true, port = 6612, options = options,
-                robotArguments = listOf("tests")
+                robotArguments = listOf("tests"), words = plain
             )
         )
     }

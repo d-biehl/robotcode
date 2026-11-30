@@ -8,6 +8,8 @@ import org.junit.Test
 
 class RobotCodeSelectionArgumentsTest {
 
+    private val plain = RunWords.plain()
+
     // the output of `robotcode -dp . discover all` with Robot Framework 7.5
     private fun recorded(name: String): Array<RobotCodeTestItem> {
         val text = javaClass.getResourceAsStream("/discover/$name.json")!!.bufferedReader().use { it.readText() }
@@ -138,18 +140,22 @@ class RobotCodeSelectionArgumentsTest {
                 "-I", "tests/sample.robot", "-N", "Project", "-s", "Project.Tests.Sample", "-bl", test.longname
             ),
             listOf("debug") + debugArguments(
-                debug = false, port = 6613, options = defaultRunDebugOptions, robotArguments = selection
+                debug = false, port = 6613, options = defaultRunDebugOptions, robotArguments = selection, words = plain
             )
         )
         // a Debug of the whole project
         assertEquals(
             listOf("--tcp", "6613"),
-            debugArguments(debug = true, port = 6613, options = defaultRunDebugOptions, robotArguments = listOf())
+            debugArguments(
+                debug = true, port = 6613, options = defaultRunDebugOptions, robotArguments = listOf(), words = plain
+            )
         )
         // the former default port is passed like any other
         assertEquals(
             listOf("--no-debug", "--tcp", "6612", "--") + selection,
-            debugArguments(debug = false, port = 6612, options = defaultRunDebugOptions, robotArguments = selection)
+            debugArguments(
+                debug = false, port = 6612, options = defaultRunDebugOptions, robotArguments = selection, words = plain
+            )
         )
     }
 

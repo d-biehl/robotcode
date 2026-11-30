@@ -168,7 +168,14 @@ data class RobotLogMessageEventArguments(
     var html: String? = null
 )
 
-@Suppress("unused") class RobotCodeDebugProtocolClient : IDebugProtocolClient {
+/**
+ * The client side of the RobotCode debugger's protocol, which fires a signal per event. For a run whose debuggee sees
+ * other paths than the IDE, [toIdePath] translates the paths that the Robot Framework events carry before the signals
+ * fire; the ids stay as the debugger sent them.
+ */
+@Suppress("unused") class RobotCodeDebugProtocolClient(
+    private val toIdePath: ((String) -> String)? = null
+) : IDebugProtocolClient {
     var server: IRobotCodeDebugProtocolServer? = null
     
     var onStopped = Signal<StoppedEventArguments>()
@@ -222,37 +229,37 @@ data class RobotLogMessageEventArguments(
     
     @JsonNotification("robotStarted") fun robotStarted(args: RobotExecutionEventArguments) {
         thisLogger().trace("robotStarted $args")
-        onRobotStarted.fire(args)
+        onRobotStarted.fire(args.withIdePaths())
         server?.robotSync()
     }
     
     @JsonNotification("robotEnded") fun robotEnded(args: RobotExecutionEventArguments) {
         thisLogger().trace("robotEnded $args")
-        onRobotEnded.fire(args)
+        onRobotEnded.fire(args.withIdePaths())
         server?.robotSync()
     }
     
     @JsonNotification("robotSetFailed") fun robotSetFailed(args: RobotExecutionEventArguments) {
         thisLogger().trace("robotSetFailed $args")
-        onRobotSetFailed.fire(args)
+        onRobotSetFailed.fire(args.withIdePaths())
         server?.robotSync()
     }
     
     @JsonNotification("robotExited") fun robotExited(args: RobotExitedEventArguments) {
         thisLogger().trace("robotExited")
-        onRobotExited.fire(args)
+        onRobotExited.fire(args.withIdePaths())
         server?.robotSync()
     }
     
     @JsonNotification("robotLog") fun robotLog(args: RobotLogMessageEventArguments) {
         thisLogger().trace("robotLog")
-        onRobotLog.fire(args)
+        onRobotLog.fire(args.withIdePaths())
         server?.robotSync()
     }
     
     @JsonNotification("robotMessage") fun robotMessage(args: RobotLogMessageEventArguments) {
         thisLogger().trace("robotMessage")
-        onRobotMessage.fire(args)
+        onRobotMessage.fire(args.withIdePaths())
         server?.robotSync()
     }
     
@@ -260,5 +267,19 @@ data class RobotLogMessageEventArguments(
         super.output(args)
         onOutput.fire(args)
     }
-    
+
+    private fun ideOf(path: String?): String? = path?.let { toIdePath?.invoke(it) ?: it }
+
+    private fun RobotExecutionEventArguments.withIdePaths() = apply {
+        attributes.source = ideOf(attributes.source)
+        failedKeywords?.forEach { it.source = ideOf(it.source) }
+    }
+
+    private fun RobotLogMessageEventArguments.withIdePaths() = apply { source = ideOf(source) }
+
+    private fun RobotExitedEventArguments.withIdePaths() = apply {
+        outputFile = ideOf(outputFile)
+        logFile = ideOf(logFile)
+        reportFile = ideOf(reportFile)
+    }
 }

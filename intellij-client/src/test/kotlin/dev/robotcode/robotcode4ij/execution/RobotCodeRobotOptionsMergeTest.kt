@@ -7,6 +7,8 @@ import org.junit.Test
 
 class RobotCodeRobotOptionsMergeTest {
 
+    private val plain = RunWords.plain()
+
     private fun project(block: RobotCodeProjectConfiguration.ProjectState.() -> Unit) =
         RobotCodeProjectConfiguration.ProjectState().apply(block)
 
@@ -33,7 +35,7 @@ class RobotCodeRobotOptionsMergeTest {
         assertEquals(
             listOf("-P", "libs", "-P", "more_libs", "-V", "common.py", "-V", "local.py") +
                 listOf("--loglevel", "DEBUG", "--name", "My Suite"),
-            optionArguments(merged)
+            optionArguments(merged, words = plain)
         )
     }
 
@@ -44,7 +46,7 @@ class RobotCodeRobotOptionsMergeTest {
             configuration { variables = linkedMapOf("NAME" to "2", "MORE" to "y") }
         )
 
-        assertEquals(listOf("-v", "NAME:2", "-v", "OTHER:x", "-v", "MORE:y"), optionArguments(merged))
+        assertEquals(listOf("-v", "NAME:2", "-v", "OTHER:x", "-v", "MORE:y"), optionArguments(merged, words = plain))
     }
 
     @Test
@@ -130,6 +132,8 @@ class RobotCodeRobotOptionsMergeTest {
         )
 
         assertEquals(listOf("libs", "/p", "/p/src", "more_libs"), merged.pythonPath)
-        assertTrue(optionArguments(merged).joinToString(" ").contains("-P libs -P /p -P /p/src -P more_libs"))
+        assertTrue(
+            optionArguments(merged, words = plain).joinToString(" ").contains("-P libs -P /p -P /p/src -P more_libs")
+        )
     }
 }
