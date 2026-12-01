@@ -7,8 +7,6 @@ import com.intellij.execution.configurations.RuntimeConfigurationWarning
 import com.intellij.execution.configurations.runConfigurationType
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
-import com.intellij.openapi.application.WriteAction
-import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.projectRoots.SdkAdditionalData
 import com.intellij.openapi.util.io.FileUtil
@@ -62,16 +60,25 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
 
     private val interpreters = mutableListOf<PythonInterpreter>()
 
+    // Stand-ins, not registered SDKs: the IDE reports a registered SDK as changed some time later, which checks its
+    // interpreter again and drops the result that a test set; a registered SDK would also drop remote additional data.
+    private fun sdk(name: String, homePath: String, data: SdkAdditionalData? = null): Sdk {
+        return Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Sdk::class.java)) { proxy, method, args ->
+            when (method.name) {
+                "getName", "toString" -> name
+                "getHomePath" -> homePath
+                "getSdkAdditionalData" -> data
+                "getSdkType" -> PythonSdkType.getInstance()
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                else -> null
+            }
+        } as Sdk
+    }
+
     // a configuration with an interpreter of its own at [path], which no module of the project has
     private fun configurationWith(path: String): Pair<RobotCodeRunConfiguration, PythonInterpreter> {
-        val sdk = ProjectJdkTable.getInstance().createSdk("Python of the configuration", PythonSdkType.getInstance())
-        val modificator = sdk.sdkModificator
-        modificator.homePath = path
-        WriteAction.run<Throwable> {
-            modificator.commitChanges()
-            ProjectJdkTable.getInstance().addJdk(sdk, testRootDisposable)
-        }
-        return configurationWith(sdk)
+        return configurationWith(sdk("Python of the configuration", path))
     }
 
     private fun configurationWith(sdk: Sdk): Pair<RobotCodeRunConfiguration, PythonInterpreter> {
@@ -126,21 +133,9 @@ class RobotCodeRunConfigurationCheckTest : BasePlatformTestCase() {
         }
     }
 
-    // A registered SDK keeps only additional data that its type can store, so the remote SDK is a stand-in.
     fun testRemoteInterpreterIsAnErrorWithoutAFix() {
         val remoteData = object : SdkAdditionalData, PyRemoteSdkAdditionalDataMarker {}
-        val sdk = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Sdk::class.java)) { proxy, method, args ->
-            when (method.name) {
-                "getName", "toString" -> "Remote Python"
-                "getHomePath" -> "/usr/bin/python3"
-                "getSdkAdditionalData" -> remoteData
-                "getSdkType" -> PythonSdkType.getInstance()
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> proxy === args?.get(0)
-                else -> null
-            }
-        } as Sdk
-        val (configuration, _) = configurationWith(sdk)
+        val (configuration, _) = configurationWith(sdk("Remote Python", "/usr/bin/python3", remoteData))
 
         val problem = problem(configuration)
 
