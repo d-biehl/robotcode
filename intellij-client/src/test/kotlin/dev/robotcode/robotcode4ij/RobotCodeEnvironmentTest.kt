@@ -194,11 +194,16 @@ class RobotCodeEnvironmentTest : BasePlatformTestCase() {
         environment.watchWorkspaceModel()
         environment.markRobotProject()
         waitForChecks(noInterpreter, 1)
-        val sdk = registeredPythonSdk("Python A", missingPython("a"))
+        val sdk = pythonSdk("Python A", missingPython("a"))
+        val interpreter = pythonInterpreterOf(sdk)
+        // the registration's SDK change, reported on another thread, would otherwise check again after the module change
+        environment.checks.setState(interpreter, tooOld)
+        WriteAction.run<Throwable> { ProjectJdkTable.getInstance().addJdk(sdk, testRootDisposable) }
+        waitForChecks(interpreter, 1)
 
         ModuleRootModificationUtil.setModuleSdk(module, sdk)
 
-        waitForChecks(pythonInterpreterOf(sdk), 1)
+        waitForChecks(interpreter, 2)
     }
 
     fun testSdkChangeChecksOnlyAnUnusableInterpreter() {

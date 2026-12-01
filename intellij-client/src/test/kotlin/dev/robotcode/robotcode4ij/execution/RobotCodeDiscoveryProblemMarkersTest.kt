@@ -1,6 +1,9 @@
 package dev.robotcode.robotcode4ij.execution
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import dev.robotcode.robotcode4ij.EnvironmentResult
+import dev.robotcode.robotcode4ij.EnvironmentState
+import dev.robotcode.robotcode4ij.robotCodeEnvironment
 import dev.robotcode.robotcode4ij.testing.DiscoverDiagnostic
 import dev.robotcode.robotcode4ij.testing.RobotCodeTestItem
 import dev.robotcode.robotcode4ij.testing.testManger
@@ -8,10 +11,22 @@ import dev.robotcode.robotcode4ij.testing.uri
 
 class RobotCodeDiscoveryProblemMarkersTest : BasePlatformTestCase() {
 
+    // Opening a Robot Framework file checks the module's interpreter, and a result that is not usable removes the
+    // module's run markers, also the ones that a test set meanwhile; with the result known, opening checks nothing.
+    override fun setUp() {
+        super.setUp()
+        val environment = project.robotCodeEnvironment
+        environment.resetForTests()
+        environment.checks.setState(
+            environment.interpreterOf(module), EnvironmentState.Checked(EnvironmentResult.NoInterpreter)
+        )
+    }
+
     override fun tearDown() {
         try {
             project.testManger.setTestItemsForTests(arrayOf())
             project.testManger.setDiagnosticsForTests(emptyMap())
+            project.robotCodeEnvironment.resetForTests()
         } finally {
             super.tearDown()
         }
