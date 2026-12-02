@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 from types import FrameType
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type, TypeVar, Union
+from typing import Any, Callable, Dict, Iterator, List, NoReturn, Optional, Tuple, Type, TypeVar, Union
 
 import click
 from click.core import ParameterSource
@@ -29,6 +29,7 @@ from ._session import (
     SessionAnswer,
     SessionEntry,
     SessionKind,
+    SessionProcess,
     SessionRequest,
     StateAnswer,
     StoppedAnswer,
@@ -210,17 +211,14 @@ def _start(
     ]
     # Unbuffered, so that an answer has all the output written before it, and in UTF-8, which the session decodes.
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    process: Optional[SessionProcess] = None
     try:
-        process = start_session_process(command, write_end, env)
-    except BaseException:
-        os.close(read_end)
-        remove_session_files(session_id)
-        raise
-    finally:
-        os.close(write_end)
-
-    try:
-        with _ending_like_ctrl_c():
+        with _ending_like_ctrl_c() as session_can_be_ended:
+            try:
+                process = start_session_process(command, write_end, env)
+            finally:
+                os.close(write_end)
+            session_can_be_ended()
             # `--timeout` is for the first prompt. Until the session takes commands at all, `start` waits longer, so
             # that the other commands always reach a session whose ID it has printed.
             deadline = time.monotonic() + timeout
@@ -252,7 +250,8 @@ def _start(
         process.release()
     except BaseException:
         # Such as a Ctrl-C: a session whose ID this process hasn't printed ends with it.
-        process.end()
+        if process is not None:
+            process.end()
         remove_session_files(session_id)
         raise
     finally:
@@ -268,21 +267,42 @@ def _start(
     app.exit(_exit_code(answer))
 
 
-def _exit_on_signal(signum: int, frame: Optional[FrameType]) -> None:
+def _abort(signum: int) -> NoReturn:
+    if signum == signal.SIGINT:
+        raise KeyboardInterrupt
     raise SystemExit(128 + signum)
 
 
 @contextlib.contextmanager
-def _ending_like_ctrl_c() -> Iterator[None]:
-    """Let a SIGTERM or a SIGHUP, as when the terminal closes, end this process the way a Ctrl-C does, so that it ends
-    the session that isn't ready yet too. On Windows the job of the session does that, however this process ends."""
+def _ending_like_ctrl_c() -> Iterator[Callable[[], None]]:
+    """Let a Ctrl-C, a SIGTERM or a SIGHUP, as when the terminal closes, end this process the way a Ctrl-C does, so
+    that it ends the session that isn't ready yet too. Until the function that this gives is called, once this process
+    can end the session, a signal is only noted and ends this process then, so that the session can't outlive a signal
+    that comes while it starts. On Windows the job of the session does that, however this process ends."""
+    noted: List[int] = []
+    can_end = False
+
+    def on_signal(signum: int, frame: Optional[FrameType]) -> None:
+        if can_end:
+            _abort(signum)
+        noted.append(signum)
+
+    def session_can_be_ended() -> None:
+        nonlocal can_end
+        can_end = True
+        if noted:
+            _abort(noted[0])
+
     previous: Dict[signal.Signals, Union[Callable[[int, Optional[FrameType]], Any], int, None]] = {}
     # Python takes signal handlers only in its main thread.
     if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
-        for signum in (signal.SIGTERM, signal.SIGHUP):
-            previous[signum] = signal.signal(signum, _exit_on_signal)
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            # A Ctrl-C that this process ignores stays ignored.
+            if signum == signal.SIGINT and signal.getsignal(signum) == signal.SIG_IGN:
+                continue
+            previous[signum] = signal.signal(signum, on_signal)
     try:
-        yield
+        yield session_can_be_ended
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, signal.SIG_DFL if handler is None else handler)
