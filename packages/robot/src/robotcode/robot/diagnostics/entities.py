@@ -4,6 +4,7 @@ from enum import Enum
 from typing import (
     TYPE_CHECKING,
     Any,
+    FrozenSet,
     List,
     Optional,
     Tuple,
@@ -47,10 +48,51 @@ class SourceEntity:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class PythonEvaluation:
+    """Whether resolving variables evaluates inline Python and the extended variable syntax.
+
+    `allowed` applies where the resolved name or argument is written, `setting` to the values of definitions
+    without an `allow` or `deny` comment. A comment decides for the expressions on its line, which are named, as
+    written, in `allowed_names` and `denied_names`.
+    """
+
+    allowed: bool = False
+    setting: bool = False
+    allowed_names: FrozenSet[str] = frozenset()
+    denied_names: FrozenSet[str] = frozenset()
+
+    def at(self, decision: Optional[bool]) -> "PythonEvaluation":
+        """The evaluation at a place whose comment decided `decision`, `None` without a comment."""
+        return PythonEvaluation(self.setting if decision is None else decision, self.setting)
+
+
+# compared and hashed by identity: made once per definition, and the caches of the imports manager hash all values of
+# a namespace for each lookup
+@dataclass(frozen=True, slots=True, eq=False)
+class DefinedValue:
+    """The value of a variable with the place of its definition, which decides whether Python in it is evaluated."""
+
+    name: str
+    value: Any
+    source: Optional[str]
+    line_no: int
+    # per item of the value: the decision of a comment on its line, `None` without one, and the line
+    python_evaluation: Tuple[Optional[bool], ...]
+    value_lines: Tuple[int, ...]
+    # whether a comment decides for any item
+    decided: bool = field(default=False, init=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "decided", any(decision is not None for decision in self.python_evaluation))
+
+
 @dataclass(slots=True, eq=False)
 class Import(SourceEntity):
     name: Optional[str]
     name_token: Optional[Token]
+    # the decision of an `allow` or `deny` comment on the line of the name, `None` without one
+    python_evaluation: Optional[bool] = None
 
     @property
     def range(self) -> Range:
@@ -69,6 +111,8 @@ class Import(SourceEntity):
 @dataclass(slots=True)
 class LibraryImport(Import):
     args: Tuple[str, ...] = ()
+    # per argument, as `python_evaluation` for the name
+    args_python_evaluation: Tuple[Optional[bool], ...] = ()
     alias: Optional[str] = None
     alias_token: Optional[Token] = None
 
@@ -98,6 +142,8 @@ class ResourceImport(Import):
 @dataclass(slots=True)
 class VariablesImport(Import):
     args: Tuple[str, ...] = ()
+    # per argument, as `python_evaluation` for the name
+    args_python_evaluation: Tuple[Optional[bool], ...] = ()
 
     def __hash__(self) -> int:
         return hash((type(self), self.name, self.args))
@@ -130,11 +176,24 @@ class VariableDefinition(SourceEntity):
     value: Any = field(default=None, compare=False)
     value_is_native: bool = field(default=False, compare=False)
     value_type: Optional[str] = field(default=None, compare=False)
+    # per item of the value: the decision of an `allow` or `deny` comment on its line, `None` without one, and
+    # the line
+    python_evaluation: Tuple[Optional[bool], ...] = field(default=(), compare=False)
+    value_lines: Tuple[int, ...] = field(default=(), compare=False)
 
     _hash_value: int = field(default=0, init=False, compare=False, hash=False, repr=False)
     _stable_id: str = field(default="", init=False, compare=False, hash=False, repr=False)
+    # the value as Robot Framework's resolution gets it, with the definition's place when it is resolved; made once,
+    # since the variables of a namespace are collected again for every import
+    resolvable_value: Any = field(default=None, init=False, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.value is None or isinstance(self.value, NativeValue):
+            self.resolvable_value = self.value
+        else:
+            self.resolvable_value = DefinedValue(
+                self.name, self.value, self.source, self.line_no, self.python_evaluation, self.value_lines
+            )
         self._hash_value = hash(
             (
                 type(self),
@@ -181,20 +240,6 @@ class VariableDefinition(SourceEntity):
         m = self.matcher
         value_type = f": {self.value_type}" if self.value_type else ""
         return f"{m.identifier}{{{m.base.strip()}{value_type}}}"
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, VariableDefinition):
-            return NotImplemented
-        return (
-            type(self) is type(other)
-            and self.type is other.type
-            and self.name == other.name
-            and self.source == other.source
-            and self.line_no == other.line_no
-            and self.col_offset == other.col_offset
-            and self.end_line_no == other.end_line_no
-            and self.end_col_offset == other.end_col_offset
-        )
 
     def __hash__(self) -> int:
         return self._hash_value

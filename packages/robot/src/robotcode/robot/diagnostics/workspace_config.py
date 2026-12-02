@@ -61,6 +61,17 @@ class AnalysisRobotConfig(ConfigBase):
     load_library_timeout: Optional[int] = None
 
 
+class CapabilityLevel(Enum):
+    ALLOW = "allow"
+    DENY = "deny"
+
+
+@config_section("robotcode.analysis.capabilities")
+@dataclass
+class AnalysisCapabilitiesConfig(ConfigBase):
+    python_evaluation: Optional[CapabilityLevel] = field(default=None, metadata={"alias": "python-evaluation"})
+
+
 @config_section("robotcode.analysis.diagnosticModifiers")
 @dataclass
 class AnalysisDiagnosticModifiersConfig(ConfigBase):
@@ -92,4 +103,5 @@ class WorkspaceAnalysisConfig:
     cache_dir: Optional[str] = None
     robot: AnalysisRobotConfig = field(default_factory=AnalysisRobotConfig)
     modifiers: AnalysisDiagnosticModifiersConfig = field(default_factory=AnalysisDiagnosticModifiersConfig)
+    capabilities: AnalysisCapabilitiesConfig = field(default_factory=AnalysisCapabilitiesConfig)
     semantic_model: bool = False

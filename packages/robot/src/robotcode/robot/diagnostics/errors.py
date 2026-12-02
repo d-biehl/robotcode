@@ -32,6 +32,8 @@ class Error:
     LIBRARY_IMPORT_FAILED = "LibraryImportFailed"
     RESOURCE_IMPORT_FAILED = "ResourceImportFailed"
     VARIABLES_IMPORT_FAILED = "VariablesImportFailed"
+    VARIABLE_NEEDS_PYTHON_EVALUATION = "VariableNeedsPythonEvaluation"
+    UNKNOWN_CAPABILITY = "UnknownCapability"
     DEPRECATED_KEYWORD = "DeprecatedKeyword"
     KEYWORD_CONTAINS_ERRORS = "KeywordContainsErrors"
     RESERVED_KEYWORD = "ReservedKeyword"

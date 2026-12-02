@@ -553,6 +553,9 @@ class RobotInlayHintProtocolPart(RobotLanguageServerProtocolPart, ModelHelper):
                     (),
                     str(document.uri.to_path().parent),
                     variables=namespace.get_resolvable_variables(),
+                    python_evaluation=namespace.python_evaluation_at(
+                        ((library_node.get_token(Token.NAME) or library_node).lineno) - 1
+                    ),
                 )
 
         except (SystemExit, KeyboardInterrupt):
@@ -596,6 +599,9 @@ class RobotInlayHintProtocolPart(RobotLanguageServerProtocolPart, ModelHelper):
                     (),
                     str(document.uri.to_path().parent),
                     variables=namespace.get_resolvable_variables(),
+                    python_evaluation=namespace.python_evaluation_at(
+                        ((library_node.get_token(Token.NAME) or library_node).lineno) - 1
+                    ),
                 )
 
         except (SystemExit, KeyboardInterrupt):

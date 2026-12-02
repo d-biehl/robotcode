@@ -372,6 +372,16 @@ class TestConfiguration:
 
         assert _listed(result.stdout) == ["Mode B Keyword"]
 
+    # the target and its arguments come from the command line, so Python in them is evaluated as in Robot Framework,
+    # though the analysis doesn't evaluate it by default
+    def test_inline_python_in_the_target(self, doc_project: Project) -> None:
+        assert "Append To List" in _listed(_ok("doc", "keywords", '${{ "Collections" }}').stdout)
+
+    def test_inline_python_in_the_import_arguments(self, doc_project: Project) -> None:
+        result = _ok("doc", "keywords", f"{doc_project.arg_lib}::${{{{ 'b' }}}}")
+
+        assert _listed(result.stdout) == ["Mode B Keyword"]
+
     def test_environment_from_the_configuration(self, doc_project: Project) -> None:
         result = _ok("doc", "keywords", f"{doc_project.arg_lib}::%{{DOC_CLI_MODE}}")
 

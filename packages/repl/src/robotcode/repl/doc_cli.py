@@ -26,6 +26,7 @@ from robot.variables.scopes import GlobalVariables
 from robotcode.plugin import Application, OutputFormat, pass_application
 from robotcode.plugin._agent_detection import is_running_in_ai_agent
 from robotcode.plugin.click_helper.types import add_options
+from robotcode.robot.diagnostics.entities import PythonEvaluation
 from robotcode.robot.diagnostics.library_doc import (
     IgnoreEasterEggLibraryWarning,
     KeywordDoc,
@@ -42,6 +43,9 @@ from robotcode.robot.utils.variables import contains_variable
 from robotcode.runner.cli.robot import RobotFrameworkEx, handle_robot_options
 
 from .cli import VARIABLE_AND_PATH_OPTIONS, _is_interactive_stdin
+
+# the target and its arguments are typed on the command line, so Python in them is evaluated as Robot Framework does
+_FROM_THE_COMMAND_LINE = PythonEvaluation(allowed=True, setting=True)
 
 if RF_VERSION >= (6, 0):
 
@@ -303,13 +307,16 @@ def _load(
 
                 if contains_variable(name, "$@&%"):
                     # backslashes in TARGET are part of the text, such as in a path on Windows
-                    name = resolve_robot_variables(working_dir, base, variables).replace_string(
-                        name.replace("\\", "\\\\"), ignore_errors=False
-                    )
+                    name = resolve_robot_variables(
+                        working_dir, base, variables, python_evaluation=_FROM_THE_COMMAND_LINE
+                    ).replace_string(name.replace("\\", "\\\\"), ignore_errors=False)
                 if Path(name).suffix.lower() in RESOURCE_EXTENSIONS:
                     if args:
                         raise DataError(f"Resource and suite files take no import arguments: '{target}'.")
-                    result = _load_file(find_file(name, working_dir, base, variables), settings)
+                    result = _load_file(
+                        find_file(name, working_dir, base, variables, python_evaluation=_FROM_THE_COMMAND_LINE),
+                        settings,
+                    )
                 else:
                     is_library = True
                     # a name that exists as a path is made absolute first, as Libdoc does
@@ -322,6 +329,7 @@ def _load(
                         working_dir=working_dir,
                         base_dir=base,
                         command_line_variables=variables,
+                        python_evaluation=_FROM_THE_COMMAND_LINE,
                     )
             except Information as err:
                 app.echo(str(err))

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import traceback
 from contextlib import contextmanager
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields, replace
 from enum import Enum
 from pathlib import Path
 from types import ModuleType
@@ -22,6 +22,7 @@ from typing import (
     Any,
     Callable,
     Dict,
+    FrozenSet,
     Iterable,
     Iterator,
     List,
@@ -70,8 +71,16 @@ from robot.utils.robotpath import find_file as robot_find_file
 from robot.utils.text import getshortdoc
 from robot.variables import Variables
 from robot.variables.filesetter import PythonImporter, YamlImporter
-from robot.variables.finders import VariableFinder
+from robot.variables.finders import (
+    NOT_FOUND,
+    ExtendedFinder,
+    InlinePythonFinder,
+    VariableFinder,
+)
 from robot.variables.replacer import VariableReplacer
+from robot.variables.resolvable import Resolvable
+from robot.variables.search import search_variable as robot_search_variable
+from robot.variables.store import VariableStore
 from robotcode.core.lsp.types import Position, Range
 from robotcode.core.utils.path import FileId, file_id, normalized_path
 
@@ -110,13 +119,16 @@ from ..utils.match import normalize, normalize_namespace
 from ..utils.robot_patching import patch_variable_not_found
 from ..utils.robot_path import ImportNotFoundError
 from ..utils.variables import contains_variable, replace_curdir_in_variable_values, search_variable
+from .diagnostics_modifier import Capability, CapabilityRules, get_capability_rules
 from .entities import (
     ArgumentDefinition,
+    DefinedValue,
     Import,
     ImportedVariableDefinition,
     LibraryArgumentDefinition,
     LibraryImport,
     NativeValue,
+    PythonEvaluation,
     ResourceImport,
     SourceEntity,
     VariableDefinition,
@@ -2269,6 +2281,8 @@ class ResourceDoc(LibraryDoc):
     resource_variables: List[VariableDefinition] = field(default_factory=list, compare=False)
     # why Robot Framework refuses to import the file as a resource; not in `errors`, which the file reports itself
     import_error: Optional[Error] = field(default=None, compare=False)
+    # the file's `allow` and `deny` comments
+    capability_rules: CapabilityRules = field(default_factory=CapabilityRules, compare=False)
 
 
 @functools.lru_cache(maxsize=1024)
@@ -2545,9 +2559,225 @@ class _Variable:
     lineno: Optional[int] = None
     error: Optional[str] = None
     separator: Optional[str] = None
+    # Robot Framework keeps a bound `report_invalid_syntax` (before 7.0) or `report_error` with each delayed
+    # value, which leads from the value back to its definition
+    definition: Optional[DefinedValue] = None
 
     def report_invalid_syntax(self, message: str, level: str = "ERROR") -> None:
         pass
+
+    def report_error(self, message: str, level: str = "ERROR") -> None:
+        pass
+
+
+# the class name is the code of the diagnostic
+class VariableNeedsPythonEvaluation(DataError):  # noqa: N818
+    """Resolving needs inline Python or the extended variable syntax where the analysis doesn't evaluate them."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Denial:
+    expression: str
+    # the definition whose value holds the expression, `None` when it is in the resolved name or argument
+    definition: Optional[DefinedValue]
+
+    @property
+    def message(self) -> str:
+        allow = f"'# robotcode: allow[{Capability.PYTHON_EVALUATION.value}]'"
+        setting = "'[tool.robotcode-analyze.capabilities]'"
+        if self.definition is None:
+            return (
+                f"Variable '{self.expression}' needs Python to be evaluated, which the analysis doesn't do here; "
+                f"allow it with {allow} or in {setting}."
+            )
+        line = next(
+            (
+                line
+                for item, line in zip(_items(self.definition.value), self.definition.value_lines)
+                if self.expression in python_expressions(item)
+            ),
+            self.definition.line_no,
+        )
+        where = f" ({self.definition.source}:{line})" if self.definition.source else ""
+        return (
+            f"Variable '{self.definition.name}'{where} needs Python to be evaluated for '{self.expression}' in its "
+            f"value, which the analysis doesn't do there; allow it with {allow} on that line or in {setting}."
+        )
+
+
+def _items(value: Any) -> Tuple[str, ...]:
+    return tuple(value) if isinstance(value, (tuple, list)) else (value,) if isinstance(value, str) else ()
+
+
+@functools.lru_cache(maxsize=4096)
+def python_expressions(text: str) -> FrozenSet[str]:
+    """The variables in `text`, nested ones too, as the finders of Robot Framework get them."""
+    result: Set[str] = set()
+    while True:
+        match = robot_search_variable(text, ignore_errors=True)
+        if match.start < 0:
+            return frozenset(result)
+        result.add(match.name)
+        result |= python_expressions(match.base or "")
+        for item in match.items:
+            result |= python_expressions(item)
+        text = text[match.end :]
+
+
+def python_evaluation_for(
+    python_evaluation: PythonEvaluation, parts: Iterable[Tuple[str, Optional[bool]]]
+) -> PythonEvaluation:
+    """`python_evaluation` with the expressions of `parts`, texts whose line a comment decides for; a denial wins."""
+    allowed: Set[str] = set(python_evaluation.allowed_names)
+    denied: Set[str] = set(python_evaluation.denied_names)
+    for text, decision in parts:
+        if decision is not None and isinstance(text, str):
+            (allowed if decision else denied).update(python_expressions(text))
+    return replace(python_evaluation, allowed_names=frozenset(allowed - denied), denied_names=frozenset(denied))
+
+
+class _PythonEvaluationState:
+    """The permission while one `Variables` resolves, and the evaluations it denied."""
+
+    __slots__ = ("base", "decided", "denials", "permission", "resolvable")
+
+    def __init__(self, python_evaluation: PythonEvaluation) -> None:
+        self.permission = python_evaluation
+        # for the values of definitions without an `allow` or `deny` comment
+        self.base = PythonEvaluation(python_evaluation.setting, python_evaluation.setting)
+        # whether a comment decides for a value of any definition; without one, each value resolves under `base`
+        self.decided = False
+        # the delayed value being resolved, `None` for the resolved name or argument
+        self.resolvable: Any = None
+        self.denials: List[_Denial] = []
+
+    def permission_of(self, resolvable: Any) -> PythonEvaluation:
+        """The permission while `resolvable` resolves: the setting, and per line of the value the decision of a
+        comment there."""
+        definition = _definition_of(resolvable) if self.decided else None
+        if definition is None or not definition.decided:
+            return self.base
+        return python_evaluation_for(self.base, zip(_items(definition.value), definition.python_evaluation))
+
+    def permits(self, name: str) -> bool:
+        if name in self.permission.denied_names:
+            return False
+        return name in self.permission.allowed_names or self.permission.allowed
+
+    def deny(self, expression: str) -> VariableNeedsPythonEvaluation:
+        denial = _Denial(expression, _definition_of(self.resolvable) if self.resolvable is not None else None)
+        self.denials.append(denial)
+        return VariableNeedsPythonEvaluation(denial.message)
+
+
+class _NeedsPythonEvaluation:
+    """The value of a variable whose definition needs Python where it isn't allowed; using it is denied."""
+
+    __slots__ = ("denial",)
+
+    def __init__(self, denial: _Denial) -> None:
+        self.denial = denial
+
+    def __repr__(self) -> str:
+        return "<needs Python evaluation>"
+
+
+def _name_and_base(variable: Any) -> Tuple[str, str]:
+    # Robot Framework 7.5 passes a `VariableMatch`, earlier versions the name
+    if isinstance(variable, str):
+        return variable, variable[2:-1]
+    return str(variable.name), str(variable.base)
+
+
+class _GuardedStore(VariableStore):
+    """A store that resolves a delayed value under the permission of its definition, and that denies reading a value
+    whose definition needs Python where it isn't allowed, for the finders as for `$name` in inline Python."""
+
+    _python_evaluation_state: _PythonEvaluationState
+
+    def _resolve_delayed(self, name: Any, value: Any) -> Any:
+        state = self._python_evaluation_state
+        if isinstance(value, _NeedsPythonEvaluation):
+            state.denials.append(value.denial)
+            raise VariableNeedsPythonEvaluation(value.denial.message)
+        if not isinstance(value, Resolvable):
+            return value
+
+        previous = (state.permission, state.resolvable)
+        state.permission = state.permission_of(value)
+        state.resolvable = value
+        count = len(state.denials)
+        try:
+            return super()._resolve_delayed(name, value)
+        except DataError:
+            if len(state.denials) > count:
+                # Robot Framework has removed the variable; it stays, and each use of it is denied
+                denial = state.denials[count]
+                self.data[name] = _NeedsPythonEvaluation(denial)
+                raise VariableNeedsPythonEvaluation(denial.message)
+            raise
+        finally:
+            state.permission, state.resolvable = previous
+
+
+class _FinderStandIn:
+    def __init__(self, original: Any, state: _PythonEvaluationState) -> None:
+        self.identifiers = original.identifiers
+        self._original = original
+        self._state = state
+
+
+class _InlinePythonFinderStandIn(_FinderStandIn):
+    def find(self, variable: Any) -> Any:
+        name, base = _name_and_base(variable)
+        if self._state.permits(name):
+            return self._original.find(variable)
+        if not base or base[0] != "{" or base[-1] != "}":
+            return NOT_FOUND
+        raise self._state.deny(name)
+
+
+class _ExtendedFinderStandIn(_FinderStandIn):
+    def find(self, variable: Any) -> Any:
+        name, base = _name_and_base(variable)
+        if self._state.permits(name):
+            return self._original.find(variable)
+        match = self._original._match_extended(base)
+        if match is None:
+            return NOT_FOUND
+        try:
+            self._original._find_variable(f"${{{match.group(1)}}}")
+        except DataError:
+            # the base is missing: fail as Robot Framework does, which happens before anything is evaluated
+            return self._original.find(variable)
+        raise self._state.deny(name)
+
+
+_STAND_INS = (
+    (InlinePythonFinder, _InlinePythonFinderStandIn),
+    (ExtendedFinder, _ExtendedFinderStandIn),
+)
+
+
+def _install_stand_ins(finder: Any, state: _PythonEvaluationState) -> None:
+    finders = []
+    replaced = 0
+    for f in finder._finders:
+        for finder_type, stand_in in _STAND_INS:
+            if isinstance(f, finder_type):
+                f = stand_in(f, state)
+                replaced += 1
+                break
+        finders.append(f)
+    if replaced != len(_STAND_INS):
+        raise RuntimeError("Unknown variable finders in Robot Framework, Python in variables can't be guarded.")
+    finder._finders = tuple(finders)
+
+
+def _definition_of(resolvable: Any) -> Optional[DefinedValue]:
+    reporter = getattr(resolvable, "error_reporter", None) or getattr(resolvable, "_error_reporter", None)
+    variable = getattr(reporter, "__self__", None)
+    return variable.definition if isinstance(variable, _Variable) else None
 
 
 __default_variables: Any = None
@@ -2597,13 +2827,18 @@ def _get_default_variables() -> Any:
     return __default_variables
 
 
-def resolve_robot_variables(
-    working_dir: str = ".",
-    base_dir: str = ".",
-    command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
-    variables: Optional[Dict[str, Optional[Any]]] = None,
-) -> Any:
+def _resolve_robot_variables(
+    working_dir: str,
+    base_dir: str,
+    command_line_variables: Optional[Dict[str, Optional[Any]]],
+    variables: Optional[Dict[str, Optional[Any]]],
+    python_evaluation: PythonEvaluation,
+) -> Tuple[Any, _PythonEvaluationState]:
     result: Variables = _get_default_variables().copy()
+    state = _PythonEvaluationState(python_evaluation)
+    result.store.__class__ = _GuardedStore
+    result.store._python_evaluation_state = state
+    _install_stand_ins(result._replacer._finder, state)
 
     for k, v in {
         "${CURDIR}": str(Path(base_dir).absolute()),
@@ -2616,9 +2851,17 @@ def resolve_robot_variables(
             result[k1] = v1
 
     if variables is not None:
-        vars = [
-            _Variable(k, v) for k, v in variables.items() if v is not None and not cached_isinstance(v, NativeValue)
-        ]
+        vars = []
+        for var_name, var_value in variables.items():
+            if var_value is None or cached_isinstance(var_value, NativeValue):
+                continue
+            if isinstance(var_value, DefinedValue):
+                vars.append(_Variable(var_name, var_value.value, definition=var_value))
+                state.decided = state.decided or var_value.decided
+            else:
+                vars.append(
+                    _Variable(var_name, var_value, definition=DefinedValue(var_name, var_value, None, -1, (), ()))
+                )
         if RF_VERSION < (7, 0):
             result.set_from_variable_table(vars)
         else:
@@ -2629,8 +2872,27 @@ def resolve_robot_variables(
                 result[k2] = v2.value
 
         result.resolve_delayed()
+        # the denials of variables nobody has asked for yet are reported when one is used
+        state.denials.clear()
 
-    return result
+    return result, state
+
+
+def resolve_robot_variables(
+    working_dir: str = ".",
+    base_dir: str = ".",
+    command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
+    variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
+) -> Any:
+    return _resolve_robot_variables(working_dir, base_dir, command_line_variables, variables, python_evaluation)[0]
+
+
+def _denied(state: _PythonEvaluationState, prefix: str = "") -> Optional[VariableNeedsPythonEvaluation]:
+    """The error for the first evaluation denied since the variables were resolved, if one was."""
+    if not state.denials:
+        return None
+    return VariableNeedsPythonEvaluation(f"{prefix}{state.denials[0].message}")
 
 
 def resolve_variable(
@@ -2639,15 +2901,23 @@ def resolve_variable(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> Any:
     _update_env(working_dir)
 
     if contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-        if RF_VERSION >= (6, 1):
-            return VariableFinder(robot_variables).find(name.replace("\\", "\\\\"))
-
-        return VariableFinder(robot_variables.store).find(name.replace("\\", "\\\\"))
+        robot_variables, state = _resolve_robot_variables(
+            working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )
+        finder = VariableFinder(robot_variables if RF_VERSION >= (6, 1) else robot_variables.store)
+        _install_stand_ins(finder, state)
+        try:
+            return finder.find(name.replace("\\", "\\\\"))
+        except DataError:
+            denied = _denied(state)
+            if denied is not None:
+                raise denied
+            raise
 
     return name.replace("\\", "\\\\")
 
@@ -2659,19 +2929,23 @@ def replace_variables_scalar(
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
     ignore_errors: bool = False,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> Any:
     _update_env(working_dir)
 
     if contains_variable(scalar, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-        if RF_VERSION >= (6, 1):
-            return VariableReplacer(robot_variables).replace_scalar(
-                scalar.replace("\\", "\\\\"), ignore_errors=ignore_errors
-            )
-
-        return VariableReplacer(robot_variables.store).replace_scalar(
-            scalar.replace("\\", "\\\\"), ignore_errors=ignore_errors
+        robot_variables, state = _resolve_robot_variables(
+            working_dir, base_dir, command_line_variables, variables, python_evaluation
         )
+        replacer = VariableReplacer(robot_variables if RF_VERSION >= (6, 1) else robot_variables.store)
+        _install_stand_ins(replacer._finder, state)
+        try:
+            return replacer.replace_scalar(scalar.replace("\\", "\\\\"), ignore_errors=ignore_errors)
+        except DataError:
+            denied = _denied(state)
+            if denied is not None:
+                raise denied
+            raise
 
     return scalar.replace("\\", "\\\\")
 
@@ -2696,6 +2970,28 @@ def _std_capture() -> Iterator[io.StringIO]:
 
 class IgnoreEasterEggLibraryWarning(Exception):  # noqa: N818
     pass
+
+
+def _replace_import_name(
+    name: str,
+    setting: str,
+    working_dir: str,
+    base_dir: str,
+    command_line_variables: Optional[Dict[str, Optional[Any]]],
+    variables: Optional[Dict[str, Optional[Any]]],
+    python_evaluation: PythonEvaluation,
+) -> Tuple[str, Any, _PythonEvaluationState]:
+    robot_variables, state = _resolve_robot_variables(
+        working_dir, base_dir, command_line_variables, variables, python_evaluation
+    )
+    try:
+        return robot_variables.replace_string(name, ignore_errors=False), robot_variables, state
+    except DataError as error:
+        prefix = f"Replacing variables from setting '{setting}' failed: "
+        denied = _denied(state, prefix)
+        if denied is not None:
+            raise denied
+        raise DataError(f"{prefix}{error}")
 
 
 def _find_import_file(name: str, base_dir: str, file_type: str) -> str:
@@ -2748,17 +3044,17 @@ def _find_library_internal(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
-) -> Tuple[str, Any]:
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
+) -> Tuple[str, Any, Optional[_PythonEvaluationState]]:
     _update_env(working_dir)
 
     robot_variables = None
+    state = None
 
     if contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-        try:
-            name = robot_variables.replace_string(name, ignore_errors=False)
-        except DataError as error:
-            raise DataError(f"Replacing variables from setting 'Library' failed: {error}")
+        name, robot_variables, state = _replace_import_name(
+            name, "Library", working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )
 
     if name in STDLIBS:
         result = ROBOT_LIBRARY_PACKAGE + "." + name
@@ -2768,7 +3064,7 @@ def _find_library_internal(
     if is_library_by_path(result):
         result = _find_import_file(result, base_dir, "Library")
 
-    return (result, robot_variables)
+    return (result, robot_variables, state)
 
 
 def find_library(
@@ -2777,8 +3073,9 @@ def find_library(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> str:
-    return _find_library_internal(name, working_dir, base_dir, command_line_variables, variables)[0]
+    return _find_library_internal(name, working_dir, base_dir, command_line_variables, variables, python_evaluation)[0]
 
 
 def get_robot_library_html_doc_str(
@@ -2864,14 +3161,16 @@ def get_library_doc(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> LibraryDoc:
     with _std_capture() as std_capturer:
-        import_name, robot_variables = _find_library_internal(
+        import_name, robot_variables, state = _find_library_internal(
             name,
             working_dir=working_dir,
             base_dir=base_dir,
             command_line_variables=command_line_variables,
             variables=variables,
+            python_evaluation=python_evaluation,
         )
 
         module_spec: Optional[ModuleSpec] = None
@@ -2941,17 +3240,17 @@ def get_library_doc(
         lib = None
         loaded_without_arguments = False
         try:
+            if robot_variables is None or state is None:
+                robot_variables, state = _resolve_robot_variables(
+                    working_dir, base_dir, command_line_variables, variables, python_evaluation
+                )
             lib = _get_test_library(
                 libcode,
                 source,
                 library_name,
                 args,
                 create_handlers=False,
-                variables=(
-                    robot_variables
-                    if robot_variables is not None
-                    else resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-                ),
+                variables=robot_variables,
             )
             if RF_VERSION < (7, 0):
                 _ = lib.get_instance()
@@ -2961,9 +3260,14 @@ def get_library_doc(
             raise
         except BaseException as e:
             lib = None
-            # no default source: only a traceback makes it an error inside the library's file, wrong
-            # arguments or a `DataError` from `__init__` are errors of the import, by name and by path alike
-            errors.append(error_from_exception(e, None, None))
+            denied = _denied(state) if state is not None else None
+            if denied is not None:
+                # an argument needs Python, which the analysis doesn't evaluate there
+                errors.append(Error(message=str(denied), type_name=type(denied).__qualname__))
+            else:
+                # no default source: only a traceback makes it an error inside the library's file, wrong
+                # arguments or a `DataError` from `__init__` are errors of the import, by name and by path alike
+                errors.append(error_from_exception(e, None, None))
 
             if args:
                 try:
@@ -3318,15 +3622,14 @@ def _find_variables_internal(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> str:
     _update_env(working_dir)
 
     if contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-        try:
-            name = robot_variables.replace_string(name, ignore_errors=False)
-        except DataError as error:
-            raise DataError(f"Replacing variables from setting 'Variables' failed: {error}")
+        name = _replace_import_name(
+            name, "Variables", working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )[0]
 
     result = name
 
@@ -3336,29 +3639,45 @@ def _find_variables_internal(
     return result
 
 
-def resolve_args(
+def _resolve_args(
     args: Tuple[Any, ...],
-    working_dir: str = ".",
-    base_dir: str = ".",
-    command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
-    variables: Optional[Dict[str, Optional[Any]]] = None,
-) -> Tuple[Any, ...]:
-    # robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
+    working_dir: str,
+    base_dir: str,
+    command_line_variables: Optional[Dict[str, Optional[Any]]],
+    variables: Optional[Dict[str, Optional[Any]]],
+    python_evaluation: PythonEvaluation,
+) -> Tuple[Tuple[Any, ...], Optional[VariableNeedsPythonEvaluation]]:
+    """The arguments with their variables replaced, an argument that can't be replaced as written, and the
+    error for an argument that needs Python where it isn't evaluated."""
     robot_variables: Any = None
+    state: Optional[_PythonEvaluationState] = None
 
     result = []
     for arg in args:
         if isinstance(arg, str):
             if contains_variable(arg, "$@&%"):
                 if robot_variables is None:
-                    robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
+                    robot_variables, state = _resolve_robot_variables(
+                        working_dir, base_dir, command_line_variables, variables, python_evaluation
+                    )
                 result.append(robot_variables.replace_string(arg, ignore_errors=True))
             else:
                 result.append(arg)
         else:
             result.append(arg)
 
-    return tuple(result)
+    return tuple(result), (_denied(state) if state is not None else None)
+
+
+def resolve_args(
+    args: Tuple[Any, ...],
+    working_dir: str = ".",
+    base_dir: str = ".",
+    command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
+    variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
+) -> Tuple[Any, ...]:
+    return _resolve_args(args, working_dir, base_dir, command_line_variables, variables, python_evaluation)[0]
 
 
 def find_variables(
@@ -3367,8 +3686,9 @@ def find_variables(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> str:
-    return _find_variables_internal(name, working_dir, base_dir, command_line_variables, variables)
+    return _find_variables_internal(name, working_dir, base_dir, command_line_variables, variables, python_evaluation)
 
 
 def get_variables_doc(
@@ -3378,7 +3698,9 @@ def get_variables_doc(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> VariablesDoc:
+    """The documentation of a variable file; `args` are the import's arguments as written."""
     import_name: str = name
     stem = Path(name).stem
     module_spec: Optional[ModuleSpec] = None
@@ -3387,7 +3709,14 @@ def get_variables_doc(
         python_import = False
 
         with _std_capture() as std_capturer:
-            import_name = find_variables(name, working_dir, base_dir, command_line_variables, variables)
+            import_name = find_variables(
+                name, working_dir, base_dir, command_line_variables, variables, python_evaluation
+            )
+            args, args_denied = (
+                _resolve_args(args, working_dir, base_dir, command_line_variables, variables, python_evaluation)
+                if args
+                else (args, None)
+            )
             get_variables = None
 
             if import_name.lower().endswith((".yaml", ".yml")):
@@ -3591,6 +3920,13 @@ def get_variables_doc(
                     )
                 ]
 
+            if args_denied is not None:
+                # an argument needs Python, which the analysis doesn't evaluate there; it was passed as written
+                libdoc.errors = [
+                    Error(message=str(args_denied), type_name=type(args_denied).__qualname__),
+                    *(libdoc.errors or []),
+                ]
+
             return libdoc
     except (SystemExit, KeyboardInterrupt, IgnoreEasterEggLibraryWarning):
         raise
@@ -3630,15 +3966,14 @@ def find_file(
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
     file_type: str = "Resource",
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> str:
     _update_env(working_dir)
 
     if contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
-        try:
-            name = robot_variables.replace_string(name, ignore_errors=False)
-        except DataError as error:
-            raise DataError(f"Replacing variables from setting '{file_type}' failed: {error}")
+        name = _replace_import_name(
+            name, file_type, working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )[0]
 
     return _find_import_file(name, base_dir, file_type)
 
@@ -3723,6 +4058,7 @@ def complete_library_import(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> List[CompleteResult]:
     _update_env(working_dir)
 
@@ -3736,7 +4072,9 @@ def complete_library_import(
         ]
 
     if name is not None and contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
+        robot_variables = resolve_robot_variables(
+            working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )
 
         name = robot_variables.replace_string(name, ignore_errors=True)
 
@@ -3803,13 +4141,16 @@ def complete_resource_import(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> Optional[List[CompleteResult]]:
     _update_env(working_dir)
 
     result: List[CompleteResult] = []
 
     if name is not None and contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
+        robot_variables = resolve_robot_variables(
+            working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )
 
         name = robot_variables.replace_string(name, ignore_errors=True)
 
@@ -3843,13 +4184,16 @@ def complete_variables_import(
     base_dir: str = ".",
     command_line_variables: Optional[Dict[str, Optional[Any]]] = None,
     variables: Optional[Dict[str, Optional[Any]]] = None,
+    python_evaluation: PythonEvaluation = PythonEvaluation(),
 ) -> Optional[List[CompleteResult]]:
     _update_env(working_dir)
 
     result: List[CompleteResult] = []
 
     if name is not None and contains_variable(name, "$@&%"):
-        robot_variables = resolve_robot_variables(working_dir, base_dir, command_line_variables, variables)
+        robot_variables = resolve_robot_variables(
+            working_dir, base_dir, command_line_variables, variables, python_evaluation
+        )
 
         name = robot_variables.replace_string(name, ignore_errors=True)
 
@@ -3982,13 +4326,22 @@ def _get_argument_definitions_from_line(
 
 
 class _MyResourceBuilder(ResourceBuilder):
-    def __init__(self, resource: Any, source: str) -> None:
+    def __init__(self, resource: Any, source: str, capability_rules: CapabilityRules) -> None:
         super().__init__(resource)
         self.source = source
+        self.capability_rules = capability_rules
         self.keyword_name_nodes: Dict[int, KeywordName] = {}
         self.keywords_nodes: Dict[int, Keyword] = {}
         self.imports: List[Import] = []
         self.variables: List[VariableDefinition] = []
+
+    def _python_evaluation(self, token: Optional[Token], node: Statement) -> Optional[bool]:
+        """The decision of a comment about Python on the line of `token`, or else of the statement's first line."""
+        lineno = token.lineno if token is not None else node.lineno
+        return self.capability_rules.decision(Capability.PYTHON_EVALUATION, lineno - 1)
+
+    def _args_python_evaluation(self, node: Statement) -> Tuple[Optional[bool], ...]:
+        return tuple(self._python_evaluation(token, node) for token in node.get_tokens(Token.ARGUMENT))
 
     def visit_Section(self, node: Section) -> None:  # noqa: N802
         if isinstance(node, (SettingSection, KeywordSection, VariableSection)):
@@ -4010,7 +4363,9 @@ class _MyResourceBuilder(ResourceBuilder):
                 LibraryImport(
                     name=node.name,
                     name_token=name if name is not None else None,
+                    python_evaluation=self._python_evaluation(name, node),
                     args=node.args,
+                    args_python_evaluation=self._args_python_evaluation(node),
                     alias=node.alias,
                     alias_token=alias_token,
                     line_no=node.lineno,
@@ -4041,6 +4396,7 @@ class _MyResourceBuilder(ResourceBuilder):
                 ResourceImport(
                     name=node.name,
                     name_token=name if name is not None else None,
+                    python_evaluation=self._python_evaluation(name, node),
                     line_no=node.lineno,
                     col_offset=node.col_offset,
                     end_line_no=(
@@ -4069,7 +4425,9 @@ class _MyResourceBuilder(ResourceBuilder):
                 VariablesImport(
                     name=node.name,
                     name_token=name if name is not None else None,
+                    python_evaluation=self._python_evaluation(name, node),
                     args=node.args,
+                    args_python_evaluation=self._args_python_evaluation(node),
                     line_no=node.lineno,
                     col_offset=node.col_offset,
                     end_line_no=(
@@ -4109,6 +4467,7 @@ class _MyResourceBuilder(ResourceBuilder):
             value = replace_curdir_in_variable_values(values, self.source)
 
             stripped_name_token = strip_variable_token(name_token, matcher=matcher, parse_type=True)
+            value_tokens = node.get_tokens(Token.ARGUMENT)
 
             self.variables.append(
                 VariableDefinition(
@@ -4123,6 +4482,8 @@ class _MyResourceBuilder(ResourceBuilder):
                     resolvable=True,
                     value=value,
                     value_type=matcher.type,
+                    python_evaluation=tuple(self._python_evaluation(token, node) for token in value_tokens),
+                    value_lines=tuple(token.lineno for token in value_tokens),
                 )
             )
 
@@ -4224,7 +4585,8 @@ def get_model_doc(
 ) -> ResourceDoc:
     res = ResourceFile(source=source)
 
-    res_builder = _MyResourceBuilder(res, source)
+    rules = get_capability_rules(model)
+    res_builder = _MyResourceBuilder(res, source, rules)
     with LOGGER.cache_only:
         res_builder.visit(model)
 
@@ -4242,6 +4604,7 @@ def get_model_doc(
         resource_variables=res_builder.variables,
     )
     doc.import_error = _resource_import_error(model, source)
+    doc.capability_rules = rules
     return doc
 
 

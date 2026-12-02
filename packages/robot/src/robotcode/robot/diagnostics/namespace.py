@@ -1,4 +1,5 @@
 import ast
+import dataclasses
 import enum
 import itertools
 import weakref
@@ -33,11 +34,14 @@ from ..utils.variables import (
     BUILTIN_VARIABLES,
     VariableMatcher,
 )
+from .diagnostics_modifier import Capability
 from .entities import (
     BuiltInVariableDefinition,
+    DefinedValue,
     Import,
     LibraryEntry,
     LibraryImport,
+    PythonEvaluation,
     ResourceEntry,
     ResourceImport,
     TestCaseDefinition,
@@ -46,7 +50,7 @@ from .entities import (
     VariablesImport,
     library_entry_key,
 )
-from .errors import DIAGNOSTICS_SOURCE_NAME
+from .errors import DIAGNOSTICS_SOURCE_NAME, Error
 from .import_resolver import FailedImport, ImportResolver
 from .imports_manager import ImportsManager, RobotFileMeta
 from .keyword_finder import KeywordFinder
@@ -358,7 +362,32 @@ class Namespace:
         self,
         position: Optional[Position] = None,
     ) -> Dict[str, Any]:
-        return self._scope_tree.get_resolvable_variables(position)
+        variables = self._scope_tree.get_resolvable_variables(position)
+        # the analyzers make this file's definitions without the decisions of its `allow` and `deny` comments,
+        # which the definitions of its documentation have
+        decisions = {
+            v.line_no: v
+            for v in self._library_doc.resource_variables
+            if any(decision is not None for decision in v.python_evaluation)
+        }
+        if not decisions:
+            return variables
+
+        def with_decision(value: Any) -> Any:
+            if isinstance(value, DefinedValue) and value.source == self.source and value.line_no in decisions:
+                definition = decisions[value.line_no]
+                return dataclasses.replace(
+                    value, python_evaluation=definition.python_evaluation, value_lines=definition.value_lines
+                )
+            return value
+
+        return {name: with_decision(value) for name, value in variables.items()}
+
+    def python_evaluation_at(self, line: int) -> PythonEvaluation:
+        """Whether Python in variables is evaluated on the 0-based `line` of this file."""
+        return self.imports_manager.python_evaluation.at(
+            self._library_doc.capability_rules.decision(Capability.PYTHON_EVALUATION, line)
+        )
 
     def get_variable_matchers(
         self,
@@ -830,6 +859,16 @@ class NamespaceBuilder:
             diagnostics: List[Diagnostic] = []
             if resolved.diagnostics:
                 diagnostics.extend(resolved.diagnostics)
+            diagnostics.extend(
+                Diagnostic(
+                    range=unknown.range,
+                    message=unknown.message,
+                    severity=DiagnosticSeverity.HINT,
+                    source=DIAGNOSTICS_SOURCE_NAME,
+                    code=Error.UNKNOWN_CAPABILITY,
+                )
+                for unknown in library_doc.capability_rules.unknown
+            )
 
             # Build KeywordFinder for Phase 3
             search_order = tuple(self._imports_manager.global_library_search_order)

@@ -1823,6 +1823,7 @@ class CompletionCollector(ModelHelper):
                     first_part if first_part else None,
                     str(self.document.uri.to_path().parent),
                     self.namespace.get_resolvable_variables(position),
+                    self.namespace.python_evaluation_at(position.line),
                 )
                 if not complete_list:
                     return None
@@ -2032,6 +2033,7 @@ class CompletionCollector(ModelHelper):
                 first_part if first_part else None,
                 str(self.document.uri.to_path().parent),
                 self.namespace.get_resolvable_variables(position),
+                self.namespace.python_evaluation_at(position.line),
             )
             if not complete_list:
                 return None
@@ -2156,6 +2158,7 @@ class CompletionCollector(ModelHelper):
                     first_part if first_part else None,
                     str(self.document.uri.to_path().parent),
                     self.namespace.get_resolvable_variables(position),
+                    self.namespace.python_evaluation_at(position.line),
                 )
                 if not complete_list:
                     return None

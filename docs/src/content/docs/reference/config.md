@@ -5262,6 +5262,35 @@ Examples:
 - `MyVariables`
 - `myvars.subpackage.subpackage`
 
+## tool.robotcode-analyze.capabilities {#tool-robotcode-analyze-capabilities}
+
+Type: `CapabilitiesConfig | None`
+
+Defines what the analysis does only where it is allowed.
+
+Examples:
+
+```toml
+[tool.robotcode-analyze.capabilities]
+python-evaluation = "allow"
+```
+
+## tool.robotcode-analyze.capabilities.python-evaluation {#tool-robotcode-analyze-capabilities-python-evaluation}
+
+Type: `Literal['allow', 'deny'] | None`
+
+Whether the analysis evaluates inline Python (`${{ … }}`) and the extended variable syntax
+(`${var.attr}`, `${var.method()}`) when it resolves variables, for example in import paths.
+Unset, it doesn't. A `# robotcode: allow[python-evaluation]` or `deny[python-evaluation]` comment
+decides in its place, where the Python code is written.
+
+Examples:
+
+```toml
+[tool.robotcode-analyze.capabilities]
+python-evaluation = "allow"
+```
+
 ## tool.robotcode-analyze.code {#tool-robotcode-analyze-code}
 
 Type: `CodeConfig | None`

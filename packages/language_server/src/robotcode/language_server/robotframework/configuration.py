@@ -4,6 +4,7 @@ from typing import List, Optional, Tuple
 from robotcode.core.workspace import ConfigBase, config_section
 from robotcode.language_server.common.parts.diagnostics import AnalysisProgressMode, DiagnosticsMode
 from robotcode.robot.diagnostics.workspace_config import (
+    AnalysisCapabilitiesConfig,
     AnalysisDiagnosticModifiersConfig,
     AnalysisRobotConfig,
     CacheConfig,
@@ -67,6 +68,7 @@ class AnalysisConfig(ConfigBase):
     cache: CacheConfig = field(default_factory=CacheConfig)
     robot: AnalysisRobotConfig = field(default_factory=AnalysisRobotConfig)
     modifiers: AnalysisDiagnosticModifiersConfig = field(default_factory=AnalysisDiagnosticModifiersConfig)
+    capabilities: AnalysisCapabilitiesConfig = field(default_factory=AnalysisCapabilitiesConfig)
 
 
 @config_section("robotcode")

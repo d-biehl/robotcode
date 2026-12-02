@@ -87,4 +87,4 @@ class VariableScope:
         Like the old ``get_suite_variables()``. Later definitions are overridden
         by earlier ones (reversed iteration).
         """
-        return {v.name: v.value for v in reversed(list(self.iter_all()))}
+        return {v.name: v.resolvable_value for v in reversed(list(self.iter_all()))}

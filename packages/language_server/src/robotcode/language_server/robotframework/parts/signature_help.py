@@ -732,6 +732,9 @@ class RobotSignatureHelpProtocolPart(RobotLanguageServerProtocolPart, ModelHelpe
                     (),
                     str(document.uri.to_path().parent),
                     variables=namespace.get_resolvable_variables(),
+                    python_evaluation=namespace.python_evaluation_at(
+                        ((library_node.get_token(Token.NAME) or library_node).lineno) - 1
+                    ),
                 )
 
         except (CancelledError, SystemExit, KeyboardInterrupt):
@@ -807,6 +810,9 @@ class RobotSignatureHelpProtocolPart(RobotLanguageServerProtocolPart, ModelHelpe
                     (),
                     str(document.uri.to_path().parent),
                     variables=namespace.get_resolvable_variables(),
+                    python_evaluation=namespace.python_evaluation_at(
+                        ((variables_node.get_token(Token.NAME) or variables_node).lineno) - 1
+                    ),
                 )
 
         except (CancelledError, SystemExit, KeyboardInterrupt):

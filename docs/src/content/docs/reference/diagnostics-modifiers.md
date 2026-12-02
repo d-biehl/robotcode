@@ -223,6 +223,41 @@ Another Test
 - After `reset`, all messages are reported again with their default severity.
 
 
+## Allowing Python in Variables
+
+The same comments decide where the analysis evaluates Python in variables. When it resolves variables, for example in an import path or for the hover, the analysis doesn't evaluate inline Python (`${{ … }}`) or the extended variable syntax (`${var.attr}`, `${var.method()}`), unless the capability `python-evaluation` is allowed. Running tests is not affected.
+
+- `allow[python-evaluation]`: the analysis evaluates them in the scope of the comment.
+- `deny[python-evaluation]`: it doesn't, also where the setting allows it.
+- `reset[python-evaluation]`: the setting decides again. A `reset` without a list resets diagnostics only.
+
+A comment counts for the Python on its line, as for diagnostics: the line of an import's name or of an argument, the line of a part of a variable's value, and the line where a variable is used with the extended syntax. In an import or a definition that continues over several lines, each line decides for itself:
+
+```robot
+*** Settings ***
+Library    MyLibrary    ${{ 1 + 1 }}    # robotcode: allow[python-evaluation]
+...    ${{ 2 + 2 }}    # this argument is not allowed
+```
+
+```robot
+*** Settings ***
+Resource    ${{ "common" }}/keywords.resource    # robotcode: allow[python-evaluation]
+Resource    ${DIR}/more.resource
+
+*** Variables ***
+${DIR}    ${{ "common" }}    # robotcode: allow[python-evaluation]
+```
+
+An import that needs Python where it isn't allowed gets the warning `VariableNeedsPythonEvaluation`. `allow` and `deny` take capability names only; another name, or `allow` or `deny` without a list, gets the hint `UnknownCapability`.
+
+For a whole project, set `python-evaluation` in [`[tool.robotcode-analyze.capabilities]`](/reference/config/#tool-robotcode-analyze-capabilities-python-evaluation) of `robot.toml`; in VS Code, an entry in [`robotcode.analysis.capabilities`](/reference/vscode-settings/#robotcode.analysis.capabilities) overrides it. Without either, it is denied.
+
+```toml
+[tool.robotcode-analyze.capabilities]
+python-evaluation = "allow"
+```
+
+
 ## Best Practices
 
 - **Keep modifiers local:** Prefer modifiers that are limited to a single line or block instead of globally disabling diagnostics for large parts of a file.

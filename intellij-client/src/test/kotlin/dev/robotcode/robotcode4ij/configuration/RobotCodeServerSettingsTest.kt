@@ -137,6 +137,9 @@ class RobotCodeServerSettingsTest {
                     "globalLibrarySearchOrder": ["SeleniumLibrary", "Browser"],
                     "loadLibraryTimeout": 120
                   },
+                  "capabilities": {
+                    "python-evaluation": "allow"
+                  },
                   "diagnosticModifiers": {
                     "ignore": ["KeywordNotFound"],
                     "error": ["MultipleKeywords"],
@@ -184,6 +187,7 @@ class RobotCodeServerSettingsTest {
             listOf("workspaceStorage", "workspaceFolder"),
             RobotCodeServerSettings.CacheSaveLocation.entries.map { it.value }
         )
+        assertEquals(listOf("", "allow", "deny"), RobotCodeServerSettings.CapabilityChoice.entries.map { it.value })
 
         val state = RobotCodeProjectConfiguration.ProjectState().apply {
             analysisDiagnosticMode = "Workspace"
@@ -209,6 +213,15 @@ class RobotCodeServerSettingsTest {
         assertEquals(JsonParser.parseString("""["KeywordNotFound"]"""), modifiers["ignore"])
         val excludePatterns = robotcode["workspace"].asJsonObject["excludePatterns"]
         assertEquals(JsonParser.parseString("""["generated/"]"""), excludePatterns)
+    }
+
+    // "From robot.toml", the default, leaves the entry out, so the one in robot.toml or the default applies
+    @Test
+    fun pythonEvaluationFromRobotTomlIsLeftOut() {
+        val capabilities = robotcodeOf(RobotCodeProjectConfiguration.ProjectState())["analysis"]
+            .asJsonObject["capabilities"].asJsonObject
+
+        assertFalse(capabilities.has("python-evaluation"))
     }
 
     @Test
@@ -356,6 +369,7 @@ class RobotCodeServerSettingsTest {
             analysisDiagnosticModifiersHint = mutableListOf("PossibleCircularImport")
             analysisRobotGlobalLibrarySearchOrder = mutableListOf("SeleniumLibrary", "Browser")
             analysisRobotLoadLibraryTimeout = 120
+            analysisCapabilitiesPythonEvaluation = RobotCodeServerSettings.CapabilityChoice.ALLOW.value
             analysisCacheSaveLocation = RobotCodeServerSettings.CacheSaveLocation.WORKSPACE_FOLDER.value
             analysisCacheIgnoredLibraries = mutableListOf("MyLib")
             analysisCacheIgnoredVariables = mutableListOf("**/variables/*.py")

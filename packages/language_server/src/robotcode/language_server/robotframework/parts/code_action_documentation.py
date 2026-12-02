@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, List, Mapping, Option
 
 from robot.parsing.lexer.tokens import Token
 from robot.parsing.model.blocks import File, TestCaseSection
-from robot.utils.escaping import unescape
+from robot.utils.escaping import escape, unescape
 
 from robotcode.core.language import language_id
 from robotcode.core.lsp.types import (
@@ -309,8 +309,9 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
                         document,
                         namespace,
                         namespace.get_imported_library_libdoc(node.name, node.args, node.alias),
+                        range.start.line,
                     )
-                return self.import_target(node.name, (), False, document, namespace)
+                return self.import_target(node.name, (), False, document, namespace, line=range.start.line)
 
         if isinstance(node, (KeywordCall, Fixture, TestTemplate, Template)):
             result = self.get_keyworddoc_and_token_from_position(
@@ -430,6 +431,7 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
             document,
             namespace,
             stmt.lib_entry.library_doc if stmt.lib_entry is not None else None,
+            range.start.line,
         )
 
     def keyword_target(
@@ -532,6 +534,10 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
             namespace,
             Path(entry.import_source).parent if entry.import_source else None,
             keyword,
+            # the comments of another file than this document's are not known here
+            entry.import_range.start.line
+            if entry.import_source is not None and Path(entry.import_source) == document.uri.to_path()
+            else None,
         )
 
     def import_target(
@@ -542,9 +548,11 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
         document: TextDocument,
         namespace: Namespace,
         library_doc: Optional[LibraryDoc] = None,
+        line: Optional[int] = None,
     ) -> DocumentationTarget:
-        """Target of an import of the current document, `library_doc` is what the import loaded."""
-        return self._target(name, self._page_args(args, library_doc), is_library, document, namespace, None, None)
+        """Target of an import of the current document, `library_doc` is what the import loaded, `line` the
+        0-based line of the import."""
+        return self._target(name, self._page_args(args, library_doc), is_library, document, namespace, None, None, line)
 
     @staticmethod
     def _page_args(args: Iterable[Any], library_doc: Optional[LibraryDoc]) -> Iterable[Any]:
@@ -570,6 +578,7 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
         namespace: Namespace,
         base_dir: Optional[Path],
         keyword: Optional[str],
+        line: Optional[int] = None,
     ) -> DocumentationTarget:
         directory = base_dir if base_dir is not None else document.uri.to_path().parent
         str_args = [str(v) for v in args]
@@ -580,12 +589,23 @@ class RobotCodeActionDocumentationProtocolPart(RobotLanguageServerProtocolPart, 
                 str(directory),
                 namespace.imports_manager.get_resolvable_command_line_variables(),
                 variables=namespace.get_resolvable_variables(),
+                python_evaluation=(
+                    namespace.python_evaluation_at(line)
+                    if line is not None
+                    else namespace.imports_manager.python_evaluation
+                ),
             )
             try:
                 name = robot_variables.replace_string(name, ignore_errors=False)
-
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException:
+                # `robotcode doc` evaluates Python in its target, so a name that the analysis can't resolve, maybe
+                # because it doesn't evaluate Python there, goes as text; an argument it denies has made the library
+                # load without its arguments, which the page leaves out
+                name = escape(name)
+            try:
                 str_args = [robot_variables.replace_string(v, ignore_errors=False) for v in str_args]
-
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException:

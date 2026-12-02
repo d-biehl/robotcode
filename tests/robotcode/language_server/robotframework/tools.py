@@ -28,7 +28,7 @@ from robotcode.language_server.robotframework.protocol import RobotLanguageServe
 from robotcode.language_server.robotframework.server import RobotLanguageServer
 from robotcode.robot.config.model import RobotBaseProfile
 from robotcode.robot.diagnostics.library_doc import KeywordDoc
-from robotcode.robot.diagnostics.workspace_config import RobotConfig
+from robotcode.robot.diagnostics.workspace_config import RobotConfig, WorkspaceAnalysisConfig
 
 TEST_EXPRESSION_LINE = re.compile(r"^\#\s*(?P<todo>TODO)?\s*(?P<position>\^+)\s+(?P<name>.*)")
 
@@ -125,15 +125,17 @@ def start_language_server(
     analysis: Optional[AnalysisConfig] = None,
     python_path: Sequence[str] = (),
     profile: Optional[RobotBaseProfile] = None,
+    robot_toml_analysis: Optional[WorkspaceAnalysisConfig] = None,
 ) -> RobotLanguageServerProtocol:
     """A language server for the workspace `root`, after its workspace analysis.
 
     Its client supports no dynamic registration, so the server registers no
     file watchers with it. `analysis` holds the analysis settings of the
     workspace; by default the server reports no diagnostics. `python_path` is
-    the setting `robotcode.robot.pythonPath`. `profile` is the robot.toml profile the server starts with.
+    the setting `robotcode.robot.pythonPath`. `profile` is the robot.toml profile the server starts with,
+    `robot_toml_analysis` its `[tool.robotcode-analyze]` settings.
     """
-    protocol = RobotLanguageServerProtocol(RobotLanguageServer(), profile)
+    protocol = RobotLanguageServerProtocol(RobotLanguageServer(), profile, robot_toml_analysis)
     protocol._initialize(
         ClientCapabilities(),
         root_path=str(root),
@@ -163,9 +165,10 @@ def language_server(
     analysis: Optional[AnalysisConfig] = None,
     python_path: Sequence[str] = (),
     profile: Optional[RobotBaseProfile] = None,
+    robot_toml_analysis: Optional[WorkspaceAnalysisConfig] = None,
 ) -> Iterator[RobotLanguageServerProtocol]:
     """`start_language_server` for the time of a `with` block, shut down afterwards."""
-    protocol = start_language_server(root, analysis, python_path, profile)
+    protocol = start_language_server(root, analysis, python_path, profile, robot_toml_analysis)
     try:
         yield protocol
     finally:

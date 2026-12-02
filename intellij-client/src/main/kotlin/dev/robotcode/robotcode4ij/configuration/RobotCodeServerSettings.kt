@@ -2,6 +2,7 @@ package dev.robotcode.robotcode4ij.configuration
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.getProjectDataPath
@@ -56,6 +57,7 @@ data class RobotCodeServerSettings(
     data class Analysis(
         val cache: AnalysisCache = AnalysisCache(),
         val robot: AnalysisRobot = AnalysisRobot(),
+        val capabilities: AnalysisCapabilities = AnalysisCapabilities(),
         val diagnosticModifiers: AnalysisDiagnosticModifiers = AnalysisDiagnosticModifiers(),
         val findUnusedReferences: Boolean = false,
         val diagnosticMode: String = DiagnosticMode.OPEN_FILES_ONLY.value,
@@ -75,6 +77,11 @@ data class RobotCodeServerSettings(
     data class AnalysisRobot(
         val globalLibrarySearchOrder: List<String> = emptyList(),
         val loadLibraryTimeout: Int? = null
+    )
+
+    // a capability without an entry follows robot.toml
+    data class AnalysisCapabilities(
+        @SerializedName("python-evaluation") val pythonEvaluation: String? = null
     )
 
     data class AnalysisDiagnosticModifiers(
@@ -143,6 +150,13 @@ data class RobotCodeServerSettings(
     enum class CacheSaveLocation(override val value: String) : Choice {
         WORKSPACE_STORAGE("workspaceStorage"),
         WORKSPACE_FOLDER("workspaceFolder")
+    }
+
+    // the empty value leaves the capability out of the settings tree
+    enum class CapabilityChoice(override val value: String) : Choice {
+        FROM_ROBOT_TOML(""),
+        ALLOW("allow"),
+        DENY("deny")
     }
 
     enum class RobotMode(override val value: String) : Choice {
@@ -215,6 +229,11 @@ object RobotCodeServerSettingsMapper {
                     robot = RobotCodeServerSettings.AnalysisRobot(
                         globalLibrarySearchOrder = entries(state.analysisRobotGlobalLibrarySearchOrder),
                         loadLibraryTimeout = state.analysisRobotLoadLibraryTimeout.takeIf { it > 0 }
+                    ),
+                    capabilities = RobotCodeServerSettings.AnalysisCapabilities(
+                        pythonEvaluation = choiceOf<RobotCodeServerSettings.CapabilityChoice>(
+                            state.analysisCapabilitiesPythonEvaluation
+                        ).value.takeIf { it.isNotEmpty() }
                     ),
                     diagnosticModifiers = RobotCodeServerSettings.AnalysisDiagnosticModifiers(
                         ignore = entries(state.analysisDiagnosticModifiersIgnore),

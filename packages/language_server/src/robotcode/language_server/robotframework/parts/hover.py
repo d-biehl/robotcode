@@ -155,6 +155,7 @@ class RobotHoverProtocolPart(RobotLanguageServerProtocolPart):
                                     variable.name,
                                     str(document.uri.to_path().parent),
                                     namespace.get_resolvable_variables(position),
+                                    namespace.python_evaluation_at(position.line),
                                 )
 
                                 value = _my_repr.repr(real_value)

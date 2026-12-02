@@ -183,7 +183,7 @@ class ScopeTree:
         """
         if position is not None:
             return {
-                v.convertable_name: v.value
+                v.convertable_name: v.resolvable_value
                 for _, v in self.visible_at(position, skip_commandline_variables=True)
                 if v.has_value
             }
@@ -191,7 +191,7 @@ class ScopeTree:
         # File-level cached version
         if self._resolvable_cache is None:
             self._resolvable_cache = {
-                v.convertable_name: v.value
+                v.convertable_name: v.resolvable_value
                 for _, v in self.visible_at(position=None, skip_commandline_variables=True)
                 if v.has_value
             }

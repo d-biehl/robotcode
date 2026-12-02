@@ -77,6 +77,11 @@ _IMPORT_FAILED_CODES = {
 }
 
 
+def _failed_import_severity(code: str) -> DiagnosticSeverity:
+    """An import that needs Python where the analysis doesn't evaluate it is a warning, other failures errors."""
+    return DiagnosticSeverity.WARNING if code == Error.VARIABLE_NEEDS_PYTHON_EVALUATION else DiagnosticSeverity.ERROR
+
+
 def _failed_import_code(imp: Import, code: str, not_found: bool = False) -> str:
     """The code of a failed import whose error has `code`: an exception's class name or one of RobotCode's codes."""
     if not_found:
@@ -377,7 +382,7 @@ class ImportResolver:
                 self._append_diagnostics(
                     range=imp.range,
                     message=str(e),
-                    severity=DiagnosticSeverity.ERROR,
+                    severity=_failed_import_severity(type(e).__qualname__),
                     source=DIAGNOSTICS_SOURCE_NAME,
                     code=_failed_import_code(imp, type(e).__qualname__, isinstance(e, ImportNotFoundError)),
                 )
@@ -385,7 +390,7 @@ class ImportResolver:
                 self._append_diagnostics(
                     range=parent_import.range,
                     message="Import definition contains errors.",
-                    severity=DiagnosticSeverity.ERROR,
+                    severity=_failed_import_severity(type(e).__qualname__),
                     source=DIAGNOSTICS_SOURCE_NAME,
                     code=Error.IMPORT_CONTAINS_ERRORS,
                     related_information=(
@@ -416,12 +421,14 @@ class ImportResolver:
     ) -> None:
         assert imp.name is not None
 
+        python_evaluation = self._imports_manager.python_evaluation_of(imp)
         library_doc, meta = self._imports_manager.get_libdoc_for_library_import_with_meta(
             imp.name,
             imp.args,
             base_dir=base_dir,
             sentinel=self._sentinel,
             variables=self._variables,
+            python_evaluation=python_evaluation,
         )
         self._record_dependency_meta(_dependency_key("lib", meta, imp.name), meta)
         if library_doc.errors:
@@ -472,6 +479,7 @@ class ImportResolver:
             base_dir,
             self._imports_manager.get_resolvable_command_line_variables(),
             self._variables,
+            python_evaluation,
         )
         if already_imported is None and key not in self._libraries:
             self._libraries[key] = entry
@@ -575,6 +583,7 @@ class ImportResolver:
             base_dir,
             sentinel=self._sentinel,
             variables=self._variables,
+            python_evaluation=self._imports_manager.python_evaluation_of(imp),
         )
         if resource_doc.source is not None:
             # setdefault: on re-imports of the same resource the meta captured
@@ -720,6 +729,7 @@ class ImportResolver:
             base_dir=base_dir,
             sentinel=self._sentinel,
             variables=self._variables,
+            python_evaluation=self._imports_manager.python_evaluation_of(imp),
         )
         self._record_dependency_meta(_dependency_key("var", meta, imp.name), meta)
         if library_doc.errors:
@@ -823,7 +833,7 @@ class ImportResolver:
                 self._append_diagnostics(
                     range=imp.range,
                     message=err.message,
-                    severity=DiagnosticSeverity.ERROR,
+                    severity=_failed_import_severity(err.type_name),
                     source=DIAGNOSTICS_SOURCE_NAME,
                     code=_failed_import_code(imp, err.type_name),
                 )
@@ -832,7 +842,7 @@ class ImportResolver:
                 self._append_diagnostics(
                     range=imp.range,
                     message=err.message,
-                    severity=DiagnosticSeverity.ERROR,
+                    severity=_failed_import_severity(err.type_name),
                     source=DIAGNOSTICS_SOURCE_NAME,
                     code=_failed_import_code(imp, err.type_name),
                 )

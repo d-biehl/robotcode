@@ -1134,6 +1134,27 @@
             "markdownDescription": "Specifies the timeout in seconds for loading libraries and variable files during analysis. Use this when libraries initialize slowly (network calls, heavy imports, large models).\n\n**Must be > 0 when set.**\n\n**Warning:** Defining a value here overrides both the configuration file value and the environment variable.\n\nIf you change this setting, you may need to run the command `RobotCode: Clear Cache and Restart Language Servers`.",
             "scope": "resource"
           },
+          "robotcode.analysis.capabilities": {
+            "type": "object",
+            "default": {},
+            "properties": {
+              "python-evaluation": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "deny"
+                ],
+                "enumDescriptions": [
+                  "The analysis evaluates them.",
+                  "The analysis doesn't evaluate them."
+                ],
+                "markdownDescription": "Whether the analysis evaluates inline Python (`${{ … }}`) and the extended variable syntax (`${var.attr}`, `${var.method()}`) when it resolves variables. Set nowhere, it doesn't. A `# robotcode: allow[python-evaluation]` or `deny[python-evaluation]` comment decides in its place."
+              }
+            },
+            "additionalProperties": false,
+            "markdownDescription": "What the analysis does only where it is allowed, by capability. `\"python-evaluation\"` decides with `\"allow\"` or `\"deny\"` whether it evaluates inline Python (`${{ … }}`) and the extended variable syntax (`${var.attr}`) when it resolves variables; without an entry it doesn't. An entry here overrides the entry of the same name in `[tool.robotcode-analyze.capabilities]` of `robot.toml`.",
+            "scope": "resource"
+          },
           "robotcode.analysis.diagnosticModifiers.ignore": {
             "type": "array",
             "default": [],

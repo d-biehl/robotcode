@@ -6,10 +6,12 @@ from robot.api import get_model
 
 from robotcode.core.lsp.types import Diagnostic, DiagnosticSeverity, Position, Range
 from robotcode.robot.diagnostics.diagnostics_modifier import (
+    Capability,
     DiagnosticModifiersConfig,
     DiagnosticsModifier,
     ModifierAction,
     ModifiersVisitor,
+    get_capability_rules,
 )
 
 
@@ -575,3 +577,136 @@ def test_the_nearest_modifier_wins_with_and_without_a_list(
     file: str, line: int, expected: Optional[DiagnosticSeverity]
 ) -> None:
     assert _severity_after_modifiers(file, line) == expected
+
+
+def _python_evaluation(file: str, line: int) -> Optional[bool]:
+    """The decision of the `allow` and `deny` comments of `file` about Python evaluation on the 0-based `line`."""
+    return get_capability_rules(get_model(io.StringIO(file))).decision(Capability.PYTHON_EVALUATION, line)
+
+
+CAPABILITY_SCOPES = """\
+*** Settings ***
+Library    A    # robotcode: allow[python-evaluation]
+Library    B
+
+*** Keywords ***
+Keyword
+    # robotcode: deny[python-evaluation]
+    Log    ${x}
+    Log    ${y}
+
+Other
+    Log    ${z}
+# robotcode: allow[python-evaluation]
+*** Variables ***
+${A}    a
+# robotcode: reset[python-evaluation]
+${B}    b
+"""
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        pytest.param(1, True, id="end-of-line"),
+        pytest.param(2, None, id="line-after-end-of-line"),
+        pytest.param(7, False, id="indented-block"),
+        pytest.param(8, False, id="rest-of-block"),
+        pytest.param(11, None, id="after-the-block"),
+        pytest.param(14, True, id="first-column-to-the-end"),
+        pytest.param(16, None, id="reset"),
+    ],
+)
+def test_allow_and_deny_have_the_scopes_of_the_other_comments(line: int, expected: Optional[bool]) -> None:
+    assert _python_evaluation(CAPABILITY_SCOPES, line) == expected
+
+
+def test_a_reset_without_list_leaves_the_capability() -> None:
+    file = "# robotcode: allow[python-evaluation]\n*** Test Cases ***\nT\n    Log    x    # robotcode: reset\n"
+
+    assert _python_evaluation(file, 3) is True
+
+
+def test_actions_on_diagnostics_and_on_capabilities_stay_apart() -> None:
+    file = """\
+*** Test Cases ***
+T
+    Log    ${missing}    # robotcode: ignore
+    Log    ${missing}    # robotcode: allow[python-evaluation]
+"""
+
+    assert _python_evaluation(file, 2) is None
+    assert _severity_after_modifiers(file, 3) == DiagnosticSeverity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("comment", "message", "underlined"),
+    [
+        pytest.param(
+            "allow[KeywordNotFound]",
+            "'KeywordNotFound' is not a capability; 'allow' takes: python-evaluation.",
+            "KeywordNotFound",
+            id="name",
+        ),
+        pytest.param(
+            "allow[python-evaluation, KeywordNotFound]",
+            "'KeywordNotFound' is not a capability; 'allow' takes: python-evaluation.",
+            "KeywordNotFound",
+            id="second-name",
+        ),
+        pytest.param("deny", "'deny' needs a capability in brackets: python-evaluation.", "deny", id="without-list"),
+        pytest.param(
+            "ignore    allow",
+            "'allow' needs a capability in brackets: python-evaluation.",
+            "allow",
+            id="in-a-second-comment-token",
+        ),
+    ],
+)
+def test_allow_and_deny_without_a_capability_are_reported(comment: str, message: str, underlined: str) -> None:
+    line = f"    Log    x    # robotcode: {comment}"
+
+    rules = get_capability_rules(get_model(io.StringIO(f"*** Test Cases ***\nT\n{line}\n")))
+
+    assert [(u.range.start.line, u.message) for u in rules.unknown] == [(2, message)]
+    assert line[rules.unknown[0].range.start.character : rules.unknown[0].range.end.character] == underlined
+
+
+def test_a_comment_on_a_continuation_line_decides_for_its_line_only() -> None:
+    file = "*** Settings ***\nLibrary    A\n...    x    # robotcode: allow[python-evaluation]\n"
+    rules = get_capability_rules(get_model(io.StringIO(file)))
+
+    assert rules.decision(Capability.PYTHON_EVALUATION, 1) is None
+    assert rules.decision(Capability.PYTHON_EVALUATION, 2) is True
+
+
+def test_a_comment_at_the_end_of_a_line_wins_over_one_for_the_file() -> None:
+    file = (
+        "# robotcode: allow[python-evaluation]\n*** Settings ***\n"
+        "Library    A\n...    x    # robotcode: deny[python-evaluation]\n"
+    )
+    rules = get_capability_rules(get_model(io.StringIO(file)))
+
+    assert rules.decision(Capability.PYTHON_EVALUATION, 2) is True
+    assert rules.decision(Capability.PYTHON_EVALUATION, 3) is False
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        pytest.param("ignore because this is allowed here", id="allowed"),
+        pytest.param("ignore, denying nothing", id="denying"),
+        pytest.param("ignore shallow", id="shallow"),
+    ],
+)
+def test_allow_and_deny_are_only_words(comment: str) -> None:
+    file = f"*** Test Cases ***\nT\n    Log    ${{missing}}    # robotcode: {comment}\n"
+
+    assert _severity_after_modifiers(file, 2) is None
+    assert get_capability_rules(get_model(io.StringIO(file))).unknown == []
+
+
+def test_a_capability_action_does_not_replace_an_action_on_diagnostics() -> None:
+    file = "*** Test Cases ***\nT\n    Log    ${missing}    # robotcode: ignore deny\n"
+
+    assert _severity_after_modifiers(file, 2) is None

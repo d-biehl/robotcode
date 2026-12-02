@@ -4,8 +4,10 @@ from typing import Iterable, List, Literal, Optional, Union
 
 from robotcode.robot.config.model import BaseOptions, field
 from robotcode.robot.diagnostics.workspace_config import (
+    AnalysisCapabilitiesConfig,
     AnalysisDiagnosticModifiersConfig,
     AnalysisRobotConfig,
+    CapabilityLevel,
     WorkspaceAnalysisConfig,
 )
 from robotcode.robot.diagnostics.workspace_config import CacheConfig as WorkspaceCacheConfig
@@ -149,6 +151,28 @@ class ModifiersConfig(BaseOptions):
             ```
         """,
         alias="extend-hint",
+    )
+
+
+@dataclass
+class CapabilitiesConfig(BaseOptions):
+    """Capabilities configuration."""
+
+    python_evaluation: Optional[Literal["allow", "deny"]] = field(
+        description="""\
+            Whether the analysis evaluates inline Python (`${{ … }}`) and the extended variable syntax
+            (`${var.attr}`, `${var.method()}`) when it resolves variables, for example in import paths.
+            Unset, it doesn't. A `# robotcode: allow[python-evaluation]` or `deny[python-evaluation]` comment
+            decides in its place, where the Python code is written.
+
+            Examples:
+
+            ```toml
+            [tool.robotcode-analyze.capabilities]
+            python-evaluation = "allow"
+            ```
+        """,
+        alias="python-evaluation",
     )
 
 
@@ -468,6 +492,19 @@ class AnalyzeConfig(BaseOptions):
         alias="load-library-timeout",
     )
 
+    capabilities: Optional[CapabilitiesConfig] = field(
+        description="""\
+            Defines what the analysis does only where it is allowed.
+
+            Examples:
+
+            ```toml
+            [tool.robotcode-analyze.capabilities]
+            python-evaluation = "allow"
+            ```
+        """
+    )
+
     def to_workspace_analysis_config(self) -> WorkspaceAnalysisConfig:
         return WorkspaceAnalysisConfig(
             exclude_patterns=self.exclude_patterns or [],
@@ -497,5 +534,12 @@ class AnalyzeConfig(BaseOptions):
                 )
                 if self.modifiers is not None
                 else AnalysisDiagnosticModifiersConfig()
+            ),
+            capabilities=AnalysisCapabilitiesConfig(
+                python_evaluation=(
+                    CapabilityLevel(self.capabilities.python_evaluation)
+                    if self.capabilities is not None and self.capabilities.python_evaluation is not None
+                    else None
+                ),
             ),
         )

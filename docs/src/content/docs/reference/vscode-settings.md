@@ -436,6 +436,14 @@ If you change this setting, you may need to run the command `RobotCode: Clear Ca
 - **Maximum:** `3600`
 - **Can be set in:** user, remote, workspace and folder settings
 
+### `robotcode.analysis.capabilities` {#robotcode.analysis.capabilities}
+
+What the analysis does only where it is allowed, by capability. `"python-evaluation"` decides with `"allow"` or `"deny"` whether it evaluates inline Python (`${{ … }}`) and the extended variable syntax (`${var.attr}`) when it resolves variables; without an entry it doesn't. An entry here overrides the entry of the same name in `[tool.robotcode-analyze.capabilities]` of `robot.toml`.
+
+- **Type:** `object`
+- **Default:** `{}`
+- **Can be set in:** user, remote, workspace and folder settings
+
 ### `robotcode.analysis.diagnosticModifiers.ignore` {#robotcode.analysis.diagnosticModifiers.ignore}
 
 Specifies the error codes that should be ignored.

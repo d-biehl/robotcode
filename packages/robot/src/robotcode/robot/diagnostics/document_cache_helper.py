@@ -51,9 +51,11 @@ from .namespace import (
 )
 from .project_index import ProjectIndex
 from .workspace_config import (
+    AnalysisCapabilitiesConfig,
     AnalysisDiagnosticModifiersConfig,
     AnalysisRobotConfig,
     CacheConfig,
+    CapabilityLevel,
     ExperimentalConfig,
     RobotConfig,
     WorkspaceAnalysisConfig,
@@ -817,6 +819,13 @@ class DocumentsCacheHelper:
         ]
 
         analysis_config = self.workspace.get_configuration(AnalysisRobotConfig, root_uri)
+        # an editor entry overrides the robot.toml entry of the same name
+        capabilities_config = self.workspace.get_configuration(AnalysisCapabilitiesConfig, root_uri)
+        python_evaluation = (
+            capabilities_config.python_evaluation
+            if capabilities_config.python_evaluation is not None
+            else self.analysis_config.capabilities.python_evaluation
+        )
         result = ImportsManager(
             self.documents_manager,
             self.file_watcher_manager,
@@ -835,6 +844,7 @@ class DocumentsCacheHelper:
                 if analysis_config.load_library_timeout is not None
                 else self.analysis_config.robot.load_library_timeout
             ),
+            python_evaluation=python_evaluation == CapabilityLevel.ALLOW,
         )
 
         result.libraries_changed.add(self._on_libraries_changed)

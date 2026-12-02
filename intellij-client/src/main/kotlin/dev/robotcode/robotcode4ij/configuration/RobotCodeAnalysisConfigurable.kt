@@ -13,6 +13,7 @@ import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.intellij.ui.layout.ValidationInfoBuilder
 import dev.robotcode.robotcode4ij.RobotCodeBundle
 import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettings.CacheSaveLocation
+import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettings.CapabilityChoice
 import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettings.DiagnosticMode
 import dev.robotcode.robotcode4ij.configuration.RobotCodeServerSettings.ProgressMode
 import dev.robotcode.robotcode4ij.publishRobotCodeSettingsChanged
@@ -107,6 +108,16 @@ class RobotCodeAnalysisConfigurable(private val project: Project) : BoundSearcha
                         .validationOnApply { checkLoadLibraryTimeout(it.text) }
                     label(RobotCodeBundle.message("settings.analysis.robot.loadLibraryTimeout.seconds"))
                 }.rowComment(RobotCodeBundle.message("settings.analysis.robot.loadLibraryTimeout.comment"))
+                row(RobotCodeBundle.message("settings.analysis.capabilities.pythonEvaluation")) {
+                    comboBox(CapabilityChoice.entries, textListCellRenderer<CapabilityChoice?> { it?.let(::label) })
+                        .bindItem(
+                            { choiceOf<CapabilityChoice>(settings.analysisCapabilitiesPythonEvaluation) },
+                            {
+                                settings.analysisCapabilitiesPythonEvaluation =
+                                    (it ?: CapabilityChoice.FROM_ROBOT_TOML).value
+                            }
+                        )
+                }.rowComment(RobotCodeBundle.message("settings.analysis.capabilities.pythonEvaluation.comment"))
             }
             group(RobotCodeBundle.message("settings.analysis.diagnosticModifiers")) {
                 row {
@@ -180,6 +191,16 @@ class RobotCodeAnalysisConfigurable(private val project: Project) : BoundSearcha
             ProgressMode.OFF -> RobotCodeBundle.message("settings.analysis.progressMode.off")
             ProgressMode.SIMPLE -> RobotCodeBundle.message("settings.analysis.progressMode.simple")
             ProgressMode.DETAILED -> RobotCodeBundle.message("settings.analysis.progressMode.detailed")
+        }
+    }
+
+    private fun label(choice: CapabilityChoice): String {
+        return when (choice) {
+            CapabilityChoice.FROM_ROBOT_TOML ->
+                RobotCodeBundle.message("settings.analysis.capabilities.fromRobotToml")
+
+            CapabilityChoice.ALLOW -> RobotCodeBundle.message("settings.analysis.capabilities.allow")
+            CapabilityChoice.DENY -> RobotCodeBundle.message("settings.analysis.capabilities.deny")
         }
     }
 

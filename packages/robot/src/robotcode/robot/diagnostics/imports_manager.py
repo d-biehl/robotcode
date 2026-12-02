@@ -67,6 +67,7 @@ from .entities import (
     CommandLineVariableDefinition,
     Import,
     LibraryImport,
+    PythonEvaluation,
     ResourceImport,
     VariableDefinition,
     VariablesImport,
@@ -92,6 +93,7 @@ from .library_doc import (
     get_variables_doc,
     is_library_by_path,
     is_variables_by_path,
+    python_evaluation_for,
     replace_variables_scalar,
     resolve_args,
     resolve_variable,
@@ -158,6 +160,11 @@ class _LibrariesEntryKey:
     args: Tuple[Any, ...]
 
 
+# arguments of variable files from robot.toml or the command line are configuration, not data of a file the
+# analysis reads, and resolve as before
+_CONFIGURATION = PythonEvaluation(allowed=True, setting=True)
+
+
 class _ImportEntry(ABC):
     def __init__(self, parent: "ImportsManager") -> None:
         self.parent = parent
@@ -202,6 +209,7 @@ class _LibrariesEntry(_ImportEntry):
         base_dir: str,
         variables: Optional[Dict[str, Any]] = None,
         ignore_reference: bool = False,
+        python_evaluation: PythonEvaluation = PythonEvaluation(),
     ) -> None:
         super().__init__(parent)
         self.name = name
@@ -209,6 +217,7 @@ class _LibrariesEntry(_ImportEntry):
         self.working_dir = working_dir
         self.base_dir = base_dir
         self.variables = variables
+        self.python_evaluation = python_evaluation
         self._lib_doc: Optional[LibraryDoc] = None
         self._meta: Optional[LibraryMetaData] = None
         self.ignore_reference = ignore_reference
@@ -269,6 +278,7 @@ class _LibrariesEntry(_ImportEntry):
             self.working_dir,
             self.base_dir,
             self.variables,
+            self.python_evaluation,
         )
 
         source_or_origin = (
@@ -493,6 +503,7 @@ class _VariablesEntry(_ImportEntry):
         variables: Optional[Dict[str, Any]] = None,
         resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
+        python_evaluation: PythonEvaluation = PythonEvaluation(),
     ) -> None:
         super().__init__(parent)
         self.name = name
@@ -502,6 +513,7 @@ class _VariablesEntry(_ImportEntry):
         self.variables = variables
         self.resolve_variables = resolve_variables
         self.resolve_command_line_vars = resolve_command_line_vars
+        self.python_evaluation = python_evaluation
         self._lib_doc: Optional[VariablesDoc] = None
         self._meta: Optional[LibraryMetaData] = None
 
@@ -547,6 +559,7 @@ class _VariablesEntry(_ImportEntry):
             self.variables,
             self.resolve_variables,
             self.resolve_command_line_vars,
+            self.python_evaluation,
         )
 
         if self._lib_doc is not None and self._lib_doc.source:
@@ -762,8 +775,12 @@ class ImportsManager:
         global_library_search_order: List[str],
         cache_base_path: Optional[Path],
         load_library_timeout: Optional[int] = None,
+        python_evaluation: bool = False,
     ) -> None:
         super().__init__()
+
+        # the setting; a comment at a name, an argument or a definition decides there
+        self.python_evaluation = PythonEvaluation(python_evaluation, python_evaluation)
 
         self.documents_manager = documents_manager
         self.documents_manager.did_create_uri.add(self._on_possible_imports_modified)
@@ -827,6 +844,7 @@ class ImportsManager:
             tuple(self.cmd_variable_files),
             tuple(self.global_library_search_order),
             self._languages_fingerprint,
+            self.python_evaluation,
         )
 
         self._library_files_cache = SimpleLRUCache(2048)
@@ -1185,6 +1203,7 @@ class ImportsManager:
                             self,
                             resolve_variables=False,
                             resolve_command_line_vars=False,
+                            python_evaluation=_CONFIGURATION,
                         )
                         if lib_doc is not None:
                             command_line_vars += [
@@ -1497,11 +1516,12 @@ class ImportsManager:
         name: str,
         base_dir: str = ".",
         variables: Optional[Dict[str, Optional[Any]]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[Optional[LibraryMetaData], str, bool]:
         import_name = name
         ignore_arguments = False
         try:
-            import_name = self.find_library(name, base_dir=base_dir, variables=variables)
+            import_name = self.find_library(name, base_dir, variables, python_evaluation)
 
             result: Optional[LibraryMetaData] = None
             module_spec: Optional[ModuleSpec] = None
@@ -1559,6 +1579,7 @@ class ImportsManager:
         variables: Optional[Dict[str, Optional[Any]]] = None,
         resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[Optional[LibraryMetaData], str]:
         import_name = name
         try:
@@ -1568,6 +1589,7 @@ class ImportsManager:
                 variables=variables,
                 resolve_variables=resolve_variables,
                 resolve_command_line_vars=resolve_command_line_vars,
+                python_evaluation=python_evaluation,
             )
 
             result: Optional[LibraryMetaData] = None
@@ -1637,14 +1659,30 @@ class ImportsManager:
                 None,
             )
 
+    def python_evaluation_of(self, imp: Import) -> PythonEvaluation:
+        """The evaluation for the name and the arguments of `imp`, each decided by a comment on its own line."""
+        args: Tuple[Any, ...] = ()
+        decisions: Tuple[Optional[bool], ...] = ()
+        if isinstance(imp, (LibraryImport, VariablesImport)):
+            args, decisions = imp.args, imp.args_python_evaluation
+        return python_evaluation_for(
+            self.python_evaluation, [(imp.name or "", imp.python_evaluation), *zip(args, decisions)]
+        )
+
+    def _evaluation(self, python_evaluation: Optional[PythonEvaluation]) -> PythonEvaluation:
+        return python_evaluation if python_evaluation is not None else self.python_evaluation
+
     def find_library(
         self,
         name: str,
         base_dir: str,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> str:
         if contains_variable(name, "$@&%"):
-            return self._library_files_cache.get(self._find_library, name, base_dir, variables)
+            return self._library_files_cache.get(
+                self._find_library, name, base_dir, variables, self._evaluation(python_evaluation)
+            )
 
         return self._library_files_cache.get(self._find_library_simple, name, base_dir)
 
@@ -1652,7 +1690,8 @@ class ImportsManager:
         self,
         name: str,
         base_dir: str,
-        variables: Optional[Dict[str, Any]] = None,
+        variables: Optional[Dict[str, Any]],
+        python_evaluation: PythonEvaluation,
     ) -> str:
         return find_library(
             name,
@@ -1660,6 +1699,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables(),
             variables,
+            python_evaluation,
         )
 
     def _find_library_simple(
@@ -1683,9 +1723,12 @@ class ImportsManager:
         base_dir: str,
         file_type: str = "Resource",
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> str:
         if contains_variable(name, "$@&%"):
-            return self._resource_files_cache.get(self.__find_resource, name, base_dir, file_type, variables)
+            return self._resource_files_cache.get(
+                self.__find_resource, name, base_dir, file_type, variables, self._evaluation(python_evaluation)
+            )
 
         return self._resource_files_cache.get(self.__find_resource_simple, name, base_dir, file_type)
 
@@ -1694,8 +1737,9 @@ class ImportsManager:
         self,
         name: str,
         base_dir: str,
-        file_type: str = "Resource",
-        variables: Optional[Dict[str, Any]] = None,
+        file_type: str,
+        variables: Optional[Dict[str, Any]],
+        python_evaluation: PythonEvaluation,
     ) -> str:
         return find_file(
             name,
@@ -1704,6 +1748,7 @@ class ImportsManager:
             self.get_resolvable_command_line_variables(),
             variables,
             file_type,
+            python_evaluation,
         )
 
     def __find_resource_simple(
@@ -1721,6 +1766,7 @@ class ImportsManager:
         variables: Optional[Dict[str, Any]] = None,
         resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> str:
         if resolve_variables and contains_variable(name, "$@&%"):
             return self._variables_files_cache.get(
@@ -1729,6 +1775,7 @@ class ImportsManager:
                 base_dir,
                 variables,
                 resolve_command_line_vars,
+                self._evaluation(python_evaluation),
             )
         return self._variables_files_cache.get(self.__find_variables_simple, name, base_dir)
 
@@ -1737,8 +1784,9 @@ class ImportsManager:
         self,
         name: str,
         base_dir: str,
-        variables: Optional[Dict[str, Any]] = None,
-        resolve_command_line_vars: bool = True,
+        variables: Optional[Dict[str, Any]],
+        resolve_command_line_vars: bool,
+        python_evaluation: PythonEvaluation,
     ) -> str:
         return find_variables(
             name,
@@ -1746,6 +1794,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
             variables,
+            python_evaluation,
         )
 
     @_logger.call
@@ -1766,15 +1815,16 @@ class ImportsManager:
         if imp.name is None:
             return None
 
+        python_evaluation = self.python_evaluation_of(imp)
         try:
             if isinstance(imp, ResourceImport):
-                return self.find_resource(imp.name, base_dir, variables=variables)
+                return self.find_resource(imp.name, base_dir, variables=variables, python_evaluation=python_evaluation)
 
             if isinstance(imp, LibraryImport):
-                name = self.find_library(imp.name, base_dir, variables)
+                name = self.find_library(imp.name, base_dir, variables, python_evaluation)
                 by_path = is_library_by_path(name)
             elif isinstance(imp, VariablesImport):
-                name = self.find_variables(imp.name, base_dir, variables)
+                name = self.find_variables(imp.name, base_dir, variables, python_evaluation=python_evaluation)
                 by_path = is_variables_by_path(name)
             else:
                 return None
@@ -1901,13 +1951,21 @@ class ImportsManager:
         args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
-        variables: Optional[Dict[str, Any]] = None,
+        variables: Optional[Dict[str, Any]],
+        python_evaluation: PythonEvaluation,
     ) -> Tuple[LibraryDoc, Optional[LibraryMetaData]]:
-        meta, import_name, ignore_arguments = self.get_library_meta(name, base_dir, variables)
+        meta, import_name, ignore_arguments = self.get_library_meta(name, base_dir, variables, python_evaluation)
         cache_args = (
             ()
             if ignore_arguments
-            else resolve_args(args, working_dir, base_dir, self.get_resolvable_command_line_variables(), variables)
+            else resolve_args(
+                args,
+                working_dir,
+                base_dir,
+                self.get_resolvable_command_line_variables(),
+                variables,
+                python_evaluation,
+            )
         )
 
         if meta is not None and not meta.has_errors:
@@ -1943,6 +2001,7 @@ class ImportsManager:
                     base_dir,
                     self.get_resolvable_command_line_variables(),
                     variables,
+                    python_evaluation,
                 ),
                 f"Loading library {name!r} with args {args!r}",
             )
@@ -1985,9 +2044,11 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[LibraryDoc, Optional[LibraryMetaData]]:
+        python_evaluation = self._evaluation(python_evaluation)
         with self._logger.measure_time(lambda: f"loading library {name}{args!r}", context_name="import"):
-            source = self.find_library(name, base_dir, variables)
+            source = self.find_library(name, base_dir, variables, python_evaluation)
 
             resolved_args = resolve_args(
                 args,
@@ -1995,6 +2056,7 @@ class ImportsManager:
                 base_dir,
                 self.get_resolvable_command_line_variables(),
                 variables,
+                python_evaluation,
             )
             entry_key = _LibrariesEntryKey(source, resolved_args)
 
@@ -2008,6 +2070,7 @@ class ImportsManager:
                         base_dir,
                         variables=variables,
                         ignore_reference=sentinel is None,
+                        python_evaluation=python_evaluation,
                     )
 
                 entry = self._libaries[entry_key]
@@ -2026,8 +2089,11 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> LibraryDoc:
-        return self.get_libdoc_for_library_import_with_meta(name, args, base_dir, sentinel, variables)[0]
+        return self.get_libdoc_for_library_import_with_meta(
+            name, args, base_dir, sentinel, variables, python_evaluation
+        )[0]
 
     @_logger.call
     def get_libdoc_from_model(
@@ -2125,9 +2191,10 @@ class ImportsManager:
         args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
-        variables: Optional[Dict[str, Any]] = None,
-        resolve_variables: bool = True,
-        resolve_command_line_vars: bool = True,
+        variables: Optional[Dict[str, Any]],
+        resolve_variables: bool,
+        resolve_command_line_vars: bool,
+        python_evaluation: PythonEvaluation,
     ) -> Tuple[VariablesDoc, Optional[LibraryMetaData]]:
         meta, import_name = self.get_variables_meta(
             name,
@@ -2135,12 +2202,26 @@ class ImportsManager:
             variables,
             resolve_variables,
             resolve_command_line_vars=resolve_command_line_vars,
+            python_evaluation=python_evaluation,
+        )
+        # the loading process gets the arguments as written and reports one that needs Python
+        cache_args = (
+            resolve_args(
+                args,
+                working_dir,
+                base_dir,
+                self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
+                variables,
+                python_evaluation,
+            )
+            if args
+            else ()
         )
 
         if meta is not None:
             try:
                 entry = self.data_cache.read_entry(
-                    CacheSection.VARIABLES, meta.cache_key_for_args(args), LibraryMetaData, VariablesDoc
+                    CacheSection.VARIABLES, meta.cache_key_for_args(cache_args), LibraryMetaData, VariablesDoc
                 )
                 if entry is not None and entry.meta is not None:
                     if entry.meta.has_errors:
@@ -2167,6 +2248,7 @@ class ImportsManager:
                     base_dir,
                     self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
                     variables,
+                    python_evaluation,
                 ),
                 f"Loading variables {name!r} with args {args!r}",
             )
@@ -2195,7 +2277,7 @@ class ImportsManager:
         if meta is not None:
             meta.has_errors = bool(result.errors)
 
-        self._save_import_cache(CacheSection.VARIABLES, meta, result, "variables", name, args)
+        self._save_import_cache(CacheSection.VARIABLES, meta, result, "variables", name, cache_args)
 
         return result, meta
 
@@ -2209,9 +2291,13 @@ class ImportsManager:
         variables: Optional[Dict[str, Any]] = None,
         resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[VariablesDoc, Optional[LibraryMetaData]]:
+        python_evaluation = self._evaluation(python_evaluation)
         with self._logger.measure_time(lambda: f"getting libdoc for variables import {name}", context_name="import"):
-            source = self.find_variables(name, base_dir, variables, resolve_variables, resolve_command_line_vars)
+            source = self.find_variables(
+                name, base_dir, variables, resolve_variables, resolve_command_line_vars, python_evaluation
+            )
 
             if args:
                 resolved_args = resolve_args(
@@ -2220,6 +2306,7 @@ class ImportsManager:
                     base_dir,
                     self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
                     variables,
+                    python_evaluation,
                 )
             else:
                 resolved_args = ()
@@ -2230,13 +2317,14 @@ class ImportsManager:
                 if entry_key not in self._variables:
                     self._variables[entry_key] = _VariablesEntry(
                         name,
-                        resolved_args,
+                        args,
                         str(self.root_folder),
                         base_dir,
                         self,
                         variables=variables,
                         resolve_variables=resolve_variables,
                         resolve_command_line_vars=resolve_command_line_vars,
+                        python_evaluation=python_evaluation,
                     )
 
                 entry = self._variables[entry_key]
@@ -2257,6 +2345,7 @@ class ImportsManager:
         variables: Optional[Dict[str, Any]] = None,
         resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> VariablesDoc:
         return self.get_libdoc_for_variables_import_with_meta(
             name,
@@ -2266,6 +2355,7 @@ class ImportsManager:
             variables,
             resolve_variables,
             resolve_command_line_vars,
+            python_evaluation,
         )[0]
 
     @_logger.call
@@ -2275,8 +2365,9 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> _ResourcesEntry:
-        source = self.find_resource(name, base_dir, variables=variables)
+        source = self.find_resource(name, base_dir, variables=variables, python_evaluation=python_evaluation)
         normalized_source = os.path.normpath(os.path.abspath(source))
 
         entry_key = _ResourcesEntryKey(normalized_source)
@@ -2300,10 +2391,11 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple["Namespace", LibraryDoc]:
         with self._logger.measure_time(lambda: f"getting namespace and libdoc for {name}", context_name="import"):
             with self._logger.measure_time(lambda: f"getting resource entry {name}", context_name="import"):
-                entry = self._get_entry_for_resource_import(name, base_dir, sentinel, variables)
+                entry = self._get_entry_for_resource_import(name, base_dir, sentinel, variables, python_evaluation)
 
             with self._logger.measure_time(lambda: f"getting namespace {name}", context_name="import"):
                 namespace = entry.get_namespace()
@@ -2318,9 +2410,10 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[ResourceDoc, Optional[RobotFileMeta]]:
         with self._logger.measure_time(lambda: f"getting resource doc for {name}", context_name="import"):
-            entry = self._get_entry_for_resource_import(name, base_dir, sentinel, variables)
+            entry = self._get_entry_for_resource_import(name, base_dir, sentinel, variables, python_evaluation)
 
             return entry.get_resource_doc_with_meta()
 
@@ -2330,14 +2423,18 @@ class ImportsManager:
         base_dir: str,
         sentinel: Any = None,
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> ResourceDoc:
-        return self.get_resource_doc_for_resource_import_with_meta(name, base_dir, sentinel, variables)[0]
+        return self.get_resource_doc_for_resource_import_with_meta(
+            name, base_dir, sentinel, variables, python_evaluation
+        )[0]
 
     def complete_library_import(
         self,
         name: Optional[str],
         base_dir: str = ".",
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> List[CompleteResult]:
         return self.executor.submit(
             complete_library_import,
@@ -2346,6 +2443,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables(),
             variables,
+            self._evaluation(python_evaluation),
         ).result(COMPLETE_LIBRARY_IMPORT_TIMEOUT)
 
     def complete_resource_import(
@@ -2353,6 +2451,7 @@ class ImportsManager:
         name: Optional[str],
         base_dir: str = ".",
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Optional[List[CompleteResult]]:
         return self.executor.submit(
             complete_resource_import,
@@ -2361,6 +2460,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables(),
             variables,
+            self._evaluation(python_evaluation),
         ).result(COMPLETE_RESOURCE_IMPORT_TIMEOUT)
 
     def complete_variables_import(
@@ -2368,6 +2468,7 @@ class ImportsManager:
         name: Optional[str],
         base_dir: str = ".",
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Optional[List[CompleteResult]]:
         return self.executor.submit(
             complete_variables_import,
@@ -2376,6 +2477,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables(),
             variables,
+            self._evaluation(python_evaluation),
         ).result(COMPLETE_VARIABLES_IMPORT_TIMEOUT)
 
     def resolve_variable(
@@ -2383,6 +2485,7 @@ class ImportsManager:
         name: str,
         base_dir: str = ".",
         variables: Optional[Dict[str, Any]] = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Any:
         return resolve_variable(
             name,
@@ -2390,6 +2493,7 @@ class ImportsManager:
             base_dir,
             self.get_resolvable_command_line_variables(),
             variables,
+            self._evaluation(python_evaluation),
         )
 
     def replace_variables_scalar(
@@ -2398,6 +2502,7 @@ class ImportsManager:
         base_dir: str = ".",
         variables: Optional[Dict[str, Any]] = None,
         ignore_errors: bool = False,
+        python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Any:
         return replace_variables_scalar(
             scalar,
@@ -2406,4 +2511,5 @@ class ImportsManager:
             self.get_resolvable_command_line_variables(),
             variables,
             ignore_errors=ignore_errors,
+            python_evaluation=self._evaluation(python_evaluation),
         )

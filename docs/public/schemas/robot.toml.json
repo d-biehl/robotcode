@@ -29,6 +29,28 @@
             }
           }
         },
+        "capabilities": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CapabilitiesConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Defines what the analysis does only where it is allowed.\n\nExamples:\n\n```toml\n[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\"\n```\n",
+          "examples": [
+            "[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\""
+          ],
+          "markdownDescription": "Defines what the analysis does only where it is allowed.\n\nExamples:\n\n```toml\n[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\"\n```\n",
+          "title": "Capabilities",
+          "x-taplo": {
+            "links": {
+              "key": "https://robotcode.io/reference/config/#tool-robotcode-analyze-capabilities"
+            }
+          }
+        },
         "code": {
           "anyOf": [
             {
@@ -451,6 +473,40 @@
         }
       },
       "title": "CacheConfig",
+      "type": "object"
+    },
+    "CapabilitiesConfig": {
+      "additionalProperties": false,
+      "description": "Capabilities configuration.",
+      "markdownDescription": "Capabilities configuration.",
+      "properties": {
+        "python-evaluation": {
+          "anyOf": [
+            {
+              "enum": [
+                "allow",
+                "deny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether the analysis evaluates inline Python (`${{ \u2026 }}`) and the extended variable syntax\n(`${var.attr}`, `${var.method()}`) when it resolves variables, for example in import paths.\nUnset, it doesn't. A `# robotcode: allow[python-evaluation]` or `deny[python-evaluation]` comment\ndecides in its place, where the Python code is written.\n\nExamples:\n\n```toml\n[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\"\n```\n",
+          "examples": [
+            "[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\""
+          ],
+          "markdownDescription": "Whether the analysis evaluates inline Python (`${{ \u2026 }}`) and the extended variable syntax\n(`${var.attr}`, `${var.method()}`) when it resolves variables, for example in import paths.\nUnset, it doesn't. A `# robotcode: allow[python-evaluation]` or `deny[python-evaluation]` comment\ndecides in its place, where the Python code is written.\n\nExamples:\n\n```toml\n[tool.robotcode-analyze.capabilities]\npython-evaluation = \"allow\"\n```\n",
+          "title": "Python Evaluation",
+          "x-taplo": {
+            "links": {
+              "key": "https://robotcode.io/reference/config/#tool-robotcode-analyze-capabilities-python-evaluation"
+            }
+          }
+        }
+      },
+      "title": "CapabilitiesConfig",
       "type": "object"
     },
     "CodeConfig": {

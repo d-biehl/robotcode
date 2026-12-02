@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Literal, Optio
 from robot.running.context import EXECUTION_CONTEXTS
 from robot.variables.search import is_assign as _rf_is_assign
 
+from robotcode.robot.diagnostics.entities import PythonEvaluation
 from robotcode.robot.diagnostics.library_doc import (
     complete_library_import,
     complete_resource_import,
@@ -39,6 +40,9 @@ from robotcode.robot.diagnostics.library_doc import (
 from robotcode.robot.utils import RF_VERSION
 
 from .._keyword_lookup import _LIB_KEYWORDS_ATTR, _norm, lookup_keyword_doc
+
+# the REPL runs Robot Framework, so Python in a name it completes is evaluated as Robot Framework does
+_AS_ROBOT_FRAMEWORK_DOES = PythonEvaluation(allowed=True, setting=True)
 
 # Same story as `_LIB_KEYWORDS_ATTR`: RF 7+ uses `.short_doc`
 # (matches RF's own naming convention), RF 5/6 used `.shortdoc`.
@@ -500,7 +504,10 @@ def _import_completions(
             _FULL_LIST_CACHE[key] = results
             return results
         try:
-            return list(api(name, working_dir=working_dir, base_dir=working_dir) or [])
+            return list(
+                api(name, working_dir=working_dir, base_dir=working_dir, python_evaluation=_AS_ROBOT_FRAMEWORK_DOES)
+                or []
+            )
         except Exception:
             return []
 

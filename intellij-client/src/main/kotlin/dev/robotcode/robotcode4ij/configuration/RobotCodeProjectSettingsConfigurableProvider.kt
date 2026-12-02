@@ -79,6 +79,9 @@ class RobotCodeProjectConfiguration(private val project: Project) :
 
         // 0 when no timeout is set
         var analysisRobotLoadLibraryTimeout by property(defaultValue = 0)
+        var analysisCapabilitiesPythonEvaluation by string(
+            RobotCodeServerSettings.CapabilityChoice.FROM_ROBOT_TOML.value
+        )
         var analysisCacheSaveLocation by string(RobotCodeServerSettings.CacheSaveLocation.WORKSPACE_STORAGE.value)
         var analysisCacheIgnoredLibraries by list<String>()
         var analysisCacheIgnoredVariables by list<String>()
@@ -153,6 +156,7 @@ class RobotCodeProjectConfiguration(private val project: Project) :
     var analysisDiagnosticModifiersHint by delegate(ProjectState::analysisDiagnosticModifiersHint)
     var analysisRobotGlobalLibrarySearchOrder by delegate(ProjectState::analysisRobotGlobalLibrarySearchOrder)
     var analysisRobotLoadLibraryTimeout by delegate(ProjectState::analysisRobotLoadLibraryTimeout)
+    var analysisCapabilitiesPythonEvaluation by stringDelegate(ProjectState::analysisCapabilitiesPythonEvaluation)
     var analysisCacheSaveLocation by stringDelegate(ProjectState::analysisCacheSaveLocation)
     var analysisCacheIgnoredLibraries by delegate(ProjectState::analysisCacheIgnoredLibraries)
     var analysisCacheIgnoredVariables by delegate(ProjectState::analysisCacheIgnoredVariables)
