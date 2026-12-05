@@ -3,6 +3,7 @@ import builtins
 import itertools
 import os
 import time
+from collections.abc import Mapping, Sequence
 from concurrent.futures import CancelledError
 from itertools import chain
 from typing import (
@@ -62,7 +63,7 @@ from robotcode.core.lsp.types import (
     TextEdit,
 )
 from robotcode.core.text_document import TextDocument
-from robotcode.core.utils.logging import LoggingDescriptor
+from robotcode.core.utils.logging import TRACE, LoggingDescriptor
 from robotcode.robot.diagnostics.diagnostic_rules import private_keyword_call_message
 from robotcode.robot.diagnostics.entities import VariableDefinitionType
 from robotcode.robot.diagnostics.library_doc import (
@@ -86,6 +87,7 @@ from robotcode.robot.utils.ast import (
     whitespace_from_begin_of_token,
 )
 from robotcode.robot.utils.markdown_docs import LinkResolver
+from robotcode.robot.utils.variables import search_variable
 
 from ...common.decorators import trigger_characters
 from ..configuration import CompletionConfig
@@ -153,6 +155,7 @@ class RobotCompletionProtocolPart(RobotLanguageServerProtocolPart):
             ".",
             "/",
             "{",
+            "[",
             "=",
             os.sep,
         ]
@@ -711,6 +714,219 @@ class CompletionCollector(ModelHelper):
             for s in (self.namespace.get_variable_matchers(position)).values()
             if s.name is not None and (s.name_token is None or not position.is_in_range(range_from_token(s.name_token)))
         ]
+
+    @staticmethod
+    def _escape_variable_item(text: str) -> str:
+        result: List[str] = []
+        for c in text:
+            if c in "\\[]":
+                result.append("\\")
+            result.append(c)
+        return "".join(result)
+
+    @staticmethod
+    def _trailing_variable(base: str) -> Optional[str]:
+        """Return the variable expression that ends exactly at the end of ``base``, or ``None``.
+
+        A single argument token may hold more than one variable (they are only separated by a
+        single space, e.g. ``${data}[name] ${data}``), so the variable that an item access belongs
+        to is the last one, not the first that ``search_variable`` would return.
+        """
+        for i, c in enumerate(base):
+            if c in "$@&" and i + 1 < len(base) and base[i + 1] == "{":
+                match = search_variable(base[i:], ignore_errors=True)
+                if match.base is not None and match.start == 0 and match.end == len(base) - i and not match.after:
+                    return base[i:]
+        return None
+
+    def _resolve_variable_expression(self, expression: str, position: Position) -> Any:
+        """Resolve a variable expression (e.g. ``${VAR}`` or ``${VAR}[key]``) to its actual value.
+
+        Returns the resolved value, or ``None`` when it cannot be resolved statically.
+        """
+        try:
+            return self.namespace.imports_manager.replace_variables_scalar(
+                expression,
+                str(self.document.uri.to_path().parent),
+                self.namespace.get_resolvable_variables(position),
+                ignore_errors=False,
+            )
+        except (SystemExit, KeyboardInterrupt):
+            raise
+        except BaseException:
+            self._logger.exception("Error resolving variable expression for item completion", level=TRACE)
+            return None
+
+    def create_variable_item_completion_items(self, token: Token, position: Position) -> Optional[List[CompletionItem]]:
+        """Offer dictionary keys or list indices while an item access is being typed, e.g. ``${VAR}[``.
+
+        The base variable (together with any already completed item accesses that precede the one being
+        typed) is resolved to its actual value; if that value is a mapping its keys are offered, if it is
+        a sequence its indices are offered.
+        """
+        value = token.value
+        col = position.character - token.col_offset
+        if col <= 0 or col > len(value):
+            return None
+
+        # Find the innermost item-access bracket that is still open at the cursor,
+        # ignoring any brackets that appear inside variable braces `{...}`.
+        brace_depth = 0
+        bracket_stack: List[int] = []
+        for i in range(col):
+            c = value[i]
+            if c == "{":
+                brace_depth += 1
+            elif c == "}":
+                if brace_depth > 0:
+                    brace_depth -= 1
+            elif brace_depth == 0:
+                if c == "[":
+                    bracket_stack.append(i)
+                elif c == "]" and bracket_stack:
+                    bracket_stack.pop()
+
+        if not bracket_stack:
+            return None
+
+        open_index = bracket_stack[-1]
+        # The character before the open bracket must end a variable (`}`) or a preceding item (`]`).
+        if open_index < 1 or value[open_index - 1] not in "}]":
+            return None
+
+        variable_expression = self._trailing_variable(value[:open_index])
+        if variable_expression is None:
+            return None
+
+        resolved = self._resolve_variable_expression(variable_expression, position)
+
+        # Replace from just after the open bracket up to the matching close bracket if one is already
+        # present, otherwise up to the cursor (and insert the closing bracket ourselves).
+        close_index: Optional[int] = None
+        depth = 0
+        for j in range(col, len(value)):
+            c = value[j]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                if depth > 0:
+                    depth -= 1
+            elif depth == 0:
+                if c == "]":
+                    close_index = j
+                    break
+                if c == "[":
+                    break
+
+        start = Position(line=position.line, character=token.col_offset + open_index + 1)
+        if close_index is not None:
+            end = Position(line=position.line, character=token.col_offset + close_index)
+            suffix = ""
+        else:
+            end = position
+            suffix = "]"
+
+        return self._create_item_access_completion_items(resolved, Range(start=start, end=end), suffix)
+
+    def _create_item_access_completion_items(
+        self, value: Any, range: Range, suffix: str
+    ) -> Optional[List[CompletionItem]]:
+        items: List[CompletionItem] = []
+
+        if isinstance(value, Mapping):
+            for i, key in enumerate(value.keys()):
+                key_str = str(key)
+                items.append(
+                    CompletionItem(
+                        label=key_str,
+                        kind=CompletionItemKind.FIELD,
+                        detail="Dictionary Key",
+                        sort_text=f"010_{i:04d}_{key_str}",
+                        insert_text_format=InsertTextFormat.PLAIN_TEXT,
+                        text_edit=TextEdit(range=range, new_text=self._escape_variable_item(key_str) + suffix),
+                        filter_text=key_str,
+                    )
+                )
+        elif isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+            for i, _ in enumerate(value):
+                index_str = str(i)
+                items.append(
+                    CompletionItem(
+                        label=index_str,
+                        kind=CompletionItemKind.VALUE,
+                        detail="List Index",
+                        sort_text=f"010_{i:04d}",
+                        insert_text_format=InsertTextFormat.PLAIN_TEXT,
+                        text_edit=TextEdit(range=range, new_text=index_str + suffix),
+                        filter_text=index_str,
+                    )
+                )
+
+        if not items:
+            return None
+
+        return items
+
+    def create_variable_attribute_completion_items(
+        self, token: Token, position: Position, open_brace_index: int, variable_end: int
+    ) -> Optional[List[CompletionItem]]:
+        """Offer dictionary keys for the extended variable (dot) syntax, e.g. ``${USER.name}``.
+
+        Robot Framework stores dictionaries as ``DotDict``, so a key can be read either as
+        ``${USER}[name]`` or as ``${USER.name}``. This completes the part after the last dot
+        with the keys of the resolved dictionary, restricted to keys that are valid identifiers
+        (only those are reachable through the dot syntax).
+        """
+        identifier = token.value[open_brace_index - 1]
+        if identifier not in "$@&":
+            return None
+
+        col = position.character - token.col_offset
+        inner = token.value[open_brace_index + 1 : col]
+        if not inner or any(c in inner for c in "[]{}%+-*/ \t"):
+            return None
+
+        dot_index = inner.rfind(".")
+        if dot_index <= 0:
+            return None
+
+        base_name = inner[:dot_index]
+        partial = inner[dot_index + 1 :]
+        if partial and not partial.isidentifier():
+            return None
+
+        resolved = self._resolve_variable_expression(f"{identifier}{{{base_name}}}", position)
+        if not isinstance(resolved, Mapping):
+            return None
+
+        start = Position(
+            line=position.line,
+            character=token.col_offset + open_brace_index + 1 + dot_index + 1,
+        )
+        end = position if variable_end < 0 else Position(line=position.line, character=token.col_offset + variable_end)
+        item_range = Range(start=start, end=end)
+
+        items: List[CompletionItem] = []
+        for i, key in enumerate(resolved.keys()):
+            key_str = str(key)
+            if not key_str.isidentifier():
+                continue
+            items.append(
+                CompletionItem(
+                    label=key_str,
+                    kind=CompletionItemKind.FIELD,
+                    detail="Dictionary Key",
+                    sort_text=f"010_{i:04d}_{key_str}",
+                    insert_text_format=InsertTextFormat.PLAIN_TEXT,
+                    text_edit=TextEdit(range=item_range, new_text=key_str),
+                    filter_text=key_str,
+                )
+            )
+
+        if not items:
+            return None
+
+        return items
 
     def create_settings_completion_items(self, range: Optional[Range]) -> List[CompletionItem]:
         doc_type = self.parent.parent.documents_cache.get_document_type(self.document)
@@ -1335,7 +1551,18 @@ class CompletionCollector(ModelHelper):
                 )
                 if token_at_position.value[open_brace_index - 1] == "%":
                     return self.create_environment_variables_completion_items(range)
+
+                attribute_completion = self.create_variable_attribute_completion_items(
+                    token_at_position, position, open_brace_index, variable_end
+                )
+                if attribute_completion is not None:
+                    return attribute_completion
+
                 return self.create_variables_completion_items(range, nodes_at_position, position)
+
+            item_completion = self.create_variable_item_completion_items(token_at_position, position)
+            if item_completion is not None:
+                return item_completion
 
         return None
 
