@@ -9,12 +9,14 @@ from robotcode.language_server.robotframework.protocol import (
     RobotLanguageServerProtocol,
 )
 
-SUITE = """\
-*** Variables ***
+SUITE = r"""*** Variables ***
 &{MY_DICT}        key1=value1    key2=value2
 &{USER1}          name=John      age=30
 @{MY_LIST}        a    b    c
 ${MY_SCALAR}      just a string
+&{SPECIAL}        a$b=1          c[d=2
+&{USER2}          keys=k         name=n         class=c
+&{A DICT}         x=1            y=2
 
 *** Test Cases ***
 Access Dict
@@ -25,6 +27,11 @@ Access Dict
     Log    ${USER1.
     Log    ${USER1.name}
     Log    ${MY_DICT}[key1] ${MY_DICT}[
+    Log    ${SPECIAL}[
+    Log    ${USER2.
+    Log    ${USER2}[
+    Log    ${A DICT.
+    Log    ${USER1.name.foo}
 """
 
 
@@ -57,6 +64,25 @@ def _open(
 
 def _line_of(text: str) -> int:
     return SUITE.splitlines().index(text)
+
+
+def _apply(
+    protocol: RobotLanguageServerProtocol,
+    document: TextDocument,
+    position: Position,
+    label: str,
+) -> str:
+    """Apply the item-access completion with the given label to its line and return the new line."""
+    result = protocol.robot_completion.collect(protocol.completion, document, position, None)
+    assert result is not None
+    items = result.items if isinstance(result, CompletionList) else result
+    item = next(
+        i for i in items if i.label == label and isinstance(i.text_edit, TextEdit) and i.detail == "Dictionary Key"
+    )
+    assert isinstance(item.text_edit, TextEdit)
+    edit = item.text_edit
+    line = SUITE.splitlines()[position.line]
+    return line[: edit.range.start.character] + edit.new_text + line[edit.range.end.character :]
 
 
 def test_dict_keys_are_offered_after_opening_bracket(
@@ -173,3 +199,74 @@ def test_no_items_before_the_bracket(
 
     assert "key1" not in offered
     assert "key2" not in offered
+
+
+def test_keys_with_special_characters_are_escaped(
+    protocol: RobotLanguageServerProtocol,
+    open_temp_document: Callable[[Path], TextDocument],
+    tmp_path: Path,
+) -> None:
+    document = _open(open_temp_document, tmp_path)
+    line = _line_of("    Log    ${SPECIAL}[")
+
+    offered = _offered(protocol, document, Position(line=line, character=len("    Log    ${SPECIAL}[")))
+
+    # A sigil or bracket in the key is escaped so the key is taken literally, not resolved.
+    assert offered == {"a$b": r"a\$b]", "c[d": r"c\[d]"}
+
+
+def test_dot_completion_excludes_methods_and_keywords(
+    protocol: RobotLanguageServerProtocol,
+    open_temp_document: Callable[[Path], TextDocument],
+    tmp_path: Path,
+) -> None:
+    document = _open(open_temp_document, tmp_path)
+    line = _line_of("    Log    ${USER2.")
+
+    offered = _offered(protocol, document, Position(line=line, character=len("    Log    ${USER2.")))
+
+    # `keys` collides with the dict method and `class` is a Python keyword: neither is reachable
+    # through the dot syntax, so only `name` is offered.
+    assert offered == {"name": "name"}
+
+
+def test_bracket_completion_keeps_all_keys(
+    protocol: RobotLanguageServerProtocol,
+    open_temp_document: Callable[[Path], TextDocument],
+    tmp_path: Path,
+) -> None:
+    document = _open(open_temp_document, tmp_path)
+    line = _line_of("    Log    ${USER2}[")
+
+    offered = _offered(protocol, document, Position(line=line, character=len("    Log    ${USER2}[")))
+
+    # Bracket access takes the key literally, so even `keys` and `class` are valid there.
+    assert offered == {"keys": "keys]", "name": "name]", "class": "class]"}
+
+
+def test_spaces_in_base_name_are_allowed_in_dot_syntax(
+    protocol: RobotLanguageServerProtocol,
+    open_temp_document: Callable[[Path], TextDocument],
+    tmp_path: Path,
+) -> None:
+    document = _open(open_temp_document, tmp_path)
+    line = _line_of("    Log    ${A DICT.")
+
+    offered = _offered(protocol, document, Position(line=line, character=len("    Log    ${A DICT.")))
+
+    assert offered == {"x": "x", "y": "y"}
+
+
+def test_dot_completion_replaces_only_the_current_member(
+    protocol: RobotLanguageServerProtocol,
+    open_temp_document: Callable[[Path], TextDocument],
+    tmp_path: Path,
+) -> None:
+    document = _open(open_temp_document, tmp_path)
+    line = _line_of("    Log    ${USER1.name.foo}")
+
+    # Cursor right after the first dot; accepting another key must replace only `name`,
+    # leaving the trailing `.foo}` untouched.
+    new_line = _apply(protocol, document, Position(line=line, character=len("    Log    ${USER1.")), label="age")
+
+    assert new_line == "    Log    ${USER1.age.foo}"

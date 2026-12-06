@@ -1,6 +1,7 @@
 import ast
 import builtins
 import itertools
+import keyword
 import os
 import time
 from collections.abc import Mapping, Sequence
@@ -87,7 +88,7 @@ from robotcode.robot.utils.ast import (
     whitespace_from_begin_of_token,
 )
 from robotcode.robot.utils.markdown_docs import LinkResolver
-from robotcode.robot.utils.variables import search_variable
+from robotcode.robot.utils.variables import contains_variable, search_variable
 
 from ...common.decorators import trigger_characters
 from ..configuration import CompletionConfig
@@ -717,12 +718,49 @@ class CompletionCollector(ModelHelper):
 
     @staticmethod
     def _escape_variable_item(text: str) -> str:
+        # Backslash, brackets and the variable sigils must be escaped so the key is taken
+        # literally; otherwise a key such as ``${name}`` would be resolved as a variable.
         result: List[str] = []
         for c in text:
-            if c in "\\[]":
+            if c in "\\[]$@&%":
                 result.append("\\")
             result.append(c)
         return "".join(result)
+
+    @staticmethod
+    def _iter_unescaped(value: str, start: int, stop: int) -> Iterator[Tuple[int, str, int]]:
+        """Yield ``(index, char, brace_depth)`` for ``value[start:stop]``, skipping escaped chars.
+
+        A backslash escapes the next character (it is not yielded), and ``brace_depth`` counts the
+        open ``{`` of variable syntax, so a caller can tell an item-access bracket (depth 0) from a
+        bracket inside ``${...}``.
+        """
+        brace_depth = 0
+        escaped = False
+        for i in range(start, stop):
+            c = value[i]
+            if escaped:
+                escaped = False
+                continue
+            if c == "\\":
+                escaped = True
+                continue
+            if c == "{":
+                brace_depth += 1
+            elif c == "}":
+                brace_depth = max(0, brace_depth - 1)
+            yield i, c, brace_depth
+
+    def _dict_key_completion_item(self, key: str, sort_index: int, range: Range, new_text: str) -> CompletionItem:
+        return CompletionItem(
+            label=key,
+            kind=CompletionItemKind.FIELD,
+            detail="Dictionary Key",
+            sort_text=f"010_{sort_index:04d}_{key}",
+            insert_text_format=InsertTextFormat.PLAIN_TEXT,
+            text_edit=TextEdit(range=range, new_text=new_text),
+            filter_text=key,
+        )
 
     @staticmethod
     def _trailing_variable(base: str) -> Optional[str]:
@@ -757,6 +795,40 @@ class CompletionCollector(ModelHelper):
             self._logger.exception("Error resolving variable expression for item completion", level=TRACE)
             return None
 
+    @staticmethod
+    def _index_value(value: Any, key: Any) -> Any:
+        """Index ``value`` by ``key`` (a mapping key or a sequence index), or return ``None``."""
+        try:
+            if isinstance(value, Mapping):
+                return value[key]
+            if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+                return value[int(key)]
+        except (SystemExit, KeyboardInterrupt):
+            raise
+        except BaseException:
+            return None
+        return None
+
+    def _resolve_variable_value(self, variable_expression: str, position: Position) -> Any:
+        """Resolve a variable expression that may contain item access, e.g. ``${d}[a][b]``.
+
+        The base variable is resolved on its own and the item accesses are then applied one by
+        one, so Robot Framework's own parser is what un-escapes each item (``${d}[a\\]b]`` keys on
+        the literal ``a]b``). This avoids passing the raw, escaped source string through a resolver
+        that would double its backslashes and misread escaped delimiters.
+        """
+        match = search_variable(variable_expression, ignore_errors=True)
+        if match.base is None or match.name is None:
+            return None
+
+        value = self._resolve_variable_expression(match.name, position)
+        for item in match.items:
+            if value is None:
+                return None
+            key: Any = self._resolve_variable_expression(item, position) if contains_variable(item, "$@&%") else item
+            value = self._index_value(value, key)
+        return value
+
     def create_variable_item_completion_items(self, token: Token, position: Position) -> Optional[List[CompletionItem]]:
         """Offer dictionary keys or list indices while an item access is being typed, e.g. ``${VAR}[``.
 
@@ -769,18 +841,11 @@ class CompletionCollector(ModelHelper):
         if col <= 0 or col > len(value):
             return None
 
-        # Find the innermost item-access bracket that is still open at the cursor,
-        # ignoring any brackets that appear inside variable braces `{...}`.
-        brace_depth = 0
+        # Find the innermost item-access bracket that is still open at the cursor, ignoring any
+        # brackets inside variable braces `{...}` and any bracket escaped with a backslash.
         bracket_stack: List[int] = []
-        for i in range(col):
-            c = value[i]
-            if c == "{":
-                brace_depth += 1
-            elif c == "}":
-                if brace_depth > 0:
-                    brace_depth -= 1
-            elif brace_depth == 0:
+        for i, c, brace_depth in self._iter_unescaped(value, 0, col):
+            if brace_depth == 0:
                 if c == "[":
                     bracket_stack.append(i)
                 elif c == "]" and bracket_stack:
@@ -798,28 +863,20 @@ class CompletionCollector(ModelHelper):
         if variable_expression is None:
             return None
 
-        resolved = self._resolve_variable_expression(variable_expression, position)
+        resolved = self._resolve_variable_value(variable_expression, position)
 
-        # Replace from just after the open bracket up to the matching close bracket if one is already
-        # present, otherwise up to the cursor (and insert the closing bracket ourselves).
+        # Replace from just after the open bracket up to its matching close bracket if one is already
+        # present, otherwise up to the cursor (and insert the closing bracket ourselves). The scan is
+        # escape-aware so an escaped `\]` inside the key is not mistaken for the closing bracket.
         close_index: Optional[int] = None
-        depth = 0
-        for j in range(col, len(value)):
-            c = value[j]
-            if c == "{":
-                depth += 1
-            elif c == "}":
-                if depth > 0:
-                    depth -= 1
-            elif depth == 0:
+        for j, c, brace_depth in self._iter_unescaped(value, open_index + 1, len(value)):
+            if brace_depth == 0 and c in "[]":
                 if c == "]":
                     close_index = j
-                    break
-                if c == "[":
-                    break
+                break
 
         start = Position(line=position.line, character=token.col_offset + open_index + 1)
-        if close_index is not None:
+        if close_index is not None and close_index >= col:
             end = Position(line=position.line, character=token.col_offset + close_index)
             suffix = ""
         else:
@@ -837,15 +894,7 @@ class CompletionCollector(ModelHelper):
             for i, key in enumerate(value.keys()):
                 key_str = str(key)
                 items.append(
-                    CompletionItem(
-                        label=key_str,
-                        kind=CompletionItemKind.FIELD,
-                        detail="Dictionary Key",
-                        sort_text=f"010_{i:04d}_{key_str}",
-                        insert_text_format=InsertTextFormat.PLAIN_TEXT,
-                        text_edit=TextEdit(range=range, new_text=self._escape_variable_item(key_str) + suffix),
-                        filter_text=key_str,
-                    )
+                    self._dict_key_completion_item(key_str, i, range, self._escape_variable_item(key_str) + suffix)
                 )
         elif isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
             for i, _ in enumerate(value):
@@ -868,14 +917,16 @@ class CompletionCollector(ModelHelper):
         return items
 
     def create_variable_attribute_completion_items(
-        self, token: Token, position: Position, open_brace_index: int, variable_end: int
+        self, token: Token, position: Position, open_brace_index: int
     ) -> Optional[List[CompletionItem]]:
         """Offer dictionary keys for the extended variable (dot) syntax, e.g. ``${USER.name}``.
 
         Robot Framework stores dictionaries as ``DotDict``, so a key can be read either as
-        ``${USER}[name]`` or as ``${USER.name}``. This completes the part after the last dot
-        with the keys of the resolved dictionary, restricted to keys that are valid identifiers
-        (only those are reachable through the dot syntax).
+        ``${USER}[name]`` or as ``${USER.name}``. This completes the member after the last dot
+        with the keys of the resolved dictionary, restricted to keys that are reachable through
+        the dot syntax: valid identifiers that are neither Python keywords (``${USER.class}`` is
+        invalid) nor names shadowed by a ``dict`` attribute (``${USER.keys}`` would return the
+        method, not a stored item).
         """
         identifier = token.value[open_brace_index - 1]
         if identifier not in "$@&":
@@ -883,7 +934,10 @@ class CompletionCollector(ModelHelper):
 
         col = position.character - token.col_offset
         inner = token.value[open_brace_index + 1 : col]
-        if not inner or any(c in inner for c in "[]{}%+-*/ \t"):
+        # Spaces are allowed because variable names may contain them (e.g. `${A DICT.a}`), but
+        # anything that starts a nested access, another variable or an expression is not a plain
+        # dotted name and is left to the ordinary variable completion.
+        if not inner or any(c in inner for c in "[]{}%+-*/"):
             return None
 
         dot_index = inner.rfind(".")
@@ -899,29 +953,22 @@ class CompletionCollector(ModelHelper):
         if not isinstance(resolved, Mapping):
             return None
 
-        start = Position(
-            line=position.line,
-            character=token.col_offset + open_brace_index + 1 + dot_index + 1,
+        # Replace only the member being typed, so a following `.attr` or `}` stays intact.
+        member_end = col
+        while member_end < len(token.value) and (token.value[member_end].isalnum() or token.value[member_end] == "_"):
+            member_end += 1
+
+        item_range = Range(
+            start=Position(line=position.line, character=token.col_offset + open_brace_index + 1 + dot_index + 1),
+            end=Position(line=position.line, character=token.col_offset + member_end),
         )
-        end = position if variable_end < 0 else Position(line=position.line, character=token.col_offset + variable_end)
-        item_range = Range(start=start, end=end)
 
         items: List[CompletionItem] = []
         for i, key in enumerate(resolved.keys()):
             key_str = str(key)
-            if not key_str.isidentifier():
+            if not key_str.isidentifier() or keyword.iskeyword(key_str) or hasattr(type(resolved), key_str):
                 continue
-            items.append(
-                CompletionItem(
-                    label=key_str,
-                    kind=CompletionItemKind.FIELD,
-                    detail="Dictionary Key",
-                    sort_text=f"010_{i:04d}_{key_str}",
-                    insert_text_format=InsertTextFormat.PLAIN_TEXT,
-                    text_edit=TextEdit(range=item_range, new_text=key_str),
-                    filter_text=key_str,
-                )
-            )
+            items.append(self._dict_key_completion_item(key_str, i, item_range, key_str))
 
         if not items:
             return None
@@ -1553,7 +1600,7 @@ class CompletionCollector(ModelHelper):
                     return self.create_environment_variables_completion_items(range)
 
                 attribute_completion = self.create_variable_attribute_completion_items(
-                    token_at_position, position, open_brace_index, variable_end
+                    token_at_position, position, open_brace_index
                 )
                 if attribute_completion is not None:
                     return attribute_completion
