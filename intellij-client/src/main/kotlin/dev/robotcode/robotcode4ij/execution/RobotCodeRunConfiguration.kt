@@ -126,7 +126,11 @@ class RobotCodeRunConfiguration(project: Project, factory: ConfigurationFactory)
             // the Runnable fix, because the constructor with ConfigurationQuickFix is experimental
             is EnvironmentState.Checked -> if (state.isUsable) null else RuntimeConfigurationError(
                 state.messageFor(InterpreterOwner.RunConfiguration),
-                Runnable { RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(project) }
+                Runnable {
+                    RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(
+                        project, if (isUseModuleSdk) module else null
+                    )
+                }
             )
 
             is EnvironmentState.Failed ->

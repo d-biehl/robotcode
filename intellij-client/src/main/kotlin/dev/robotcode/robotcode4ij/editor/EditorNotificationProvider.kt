@@ -74,7 +74,7 @@ class EditorNotificationProvider : EditorNotificationProvider, DumbAware {
             val panel = EditorNotificationPanel(editor, EditorNotificationPanel.Status.Warning)
             panel.text = bannerText(state, environment.ownerOf(module))
             panel.createActionLabel(RobotCodeBundle.message("python.banner.configure")) {
-                RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(project)
+                RobotCodeConfigurePythonInterpreterAction.showPythonInterpreterSettings(project, module)
             }
             panel.createActionLabel(RobotCodeBundle.message("python.banner.retry")) {
                 project.langServerManager.retry(module)
