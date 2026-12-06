@@ -20,6 +20,7 @@ See proposal.md for the problem. Verified facts:
 - **VS Code defaults for Robot Framework files** (`configurationDefaults`): `editor.wordBasedSuggestions` is `off`, `editor.quickSuggestions` is `{"strings": "on"}`. Typing a letter is expected to ask for completion through the quick suggestions; task 4.2 checks it in VS Code.
 - **Settings.** The completion settings are in the category Editing of `package.json`, scope `resource`, read through `CompletionConfig` (`configuration.py`, section `robotcode.completion`). PyCharm has them on the Editing page in the group Completion, stored per project (`RobotCodeProjectSettingsConfigurableProvider.kt`), sent in the settings tree (`RobotCodeServerSettings.kt`), with the defaults pinned in `src/test/resources/settings/default-settings.json`.
 - **Existing tests** call `robot_completion.collect` with no context or with `INVOKED`, so the new rule doesn't change them.
+- **LSP4IJ 0.30.1** (the version the plugin requires, checked in its sources for task 3.1): an auto popup opened by a trigger character of the server sends `TriggerCharacter` with that character (`LSPCompletionSupport.createCompletionContext`), every other request `Invoked`. When a trigger character gets no items, `LSPCompletionContributor` restarts the completion on the next change of the prefix, so a letter typed after the indentation asks the server again.
 
 ## Goals / Non-Goals
 
@@ -73,5 +74,4 @@ A new module calls `robot_completion.collect` and `robot_signature_help.collect`
 ## Risks / Trade-offs
 
 - [Users who relied on the list after indenting] → it comes back with `suggestOnIndentation`, and <kbd>Ctrl+Space</kbd> or a letter opens it anyway.
-- [LSP4IJ might not send the trigger context] → then PyCharm keeps today's behavior. Task 3.1 checks LSP4IJ's sources.
 - [The quick suggestions for Robot Framework files might not fire on a letter] → task 4.2 checks it; if they don't, that's a separate finding, since today the space opened the list instead.
