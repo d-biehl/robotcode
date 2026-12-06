@@ -15,11 +15,11 @@
         "@astrojs/markdown-satteri": "~0.4.10",
         "@astrojs/starlight": "~0.43.1",
         "@astrojs/starlight-docsearch": "~0.8.2",
-        "astro": "~7.4.12",
-        "js-yaml": "^5.5.0",
+        "astro": "~7.4.14",
+        "js-yaml": "^5.5.1",
         "lite-youtube-embed": "^0.4.0",
-        "starlight-blog": "~0.30.2",
-        "starlight-links-validator": "~0.27.0",
+        "starlight-blog": "~0.31.0",
+        "starlight-links-validator": "~0.27.1",
         "starlight-llms-txt": "~0.12.0"
     }
 }
