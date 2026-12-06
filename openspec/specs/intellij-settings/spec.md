@@ -64,7 +64,7 @@ The only exceptions to VS Code's defaults in the `robotcode` settings tree SHALL
 
 ### Requirement: Completion settings take effect
 
-The Editing page SHALL offer "Filter default language", "Header style", "Hide private keywords" and "Hide deprecated keywords", and the language server SHALL use their values after the user applies them. The header style SHALL be sent only when it is not blank. Otherwise the server uses its default: `*** {name} ***` from Robot Framework 6 on, and `*** {name}s ***` before.
+The Editing page SHALL offer "Filter default language", "Header style", "Hide private keywords", "Hide deprecated keywords", "Suggest on indentation" and "Suggest on separator", and the language server SHALL use their values after the user applies them. The header style SHALL be sent only when it is not blank. Otherwise the server uses its default: `*** {name} ***` from Robot Framework 6 on, and `*** {name}s ***` before.
 
 #### Scenario: Custom header style
 
@@ -90,6 +90,16 @@ The Editing page SHALL offer "Filter default language", "Header style", "Hide pr
 
 - **WHEN** the user switches on "Hide deprecated keywords" and applies
 - **THEN** keyword completion offers no deprecated keywords
+
+#### Scenario: Suggesting on indentation
+
+- **WHEN** the user switches on "Suggest on indentation", applies, and types spaces at the start of an empty line in a test case
+- **THEN** the completion list opens with keywords and control structures such as `FOR`
+
+#### Scenario: Not suggesting on separator
+
+- **WHEN** the user switches off "Suggest on separator", applies, and types spaces after `Log` in a test case
+- **THEN** the completion list doesn't open by itself
 
 ### Requirement: Inlay hints are off by default
 
