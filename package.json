@@ -800,6 +800,18 @@
             "markdownDescription": "Do not offer deprecated keywords, wherever they are defined. When disabled, they are offered struck through and sorted after the other keywords.",
             "scope": "resource"
           },
+          "robotcode.completion.suggestOnIndentation": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Open the completion list by itself when spaces or a tab are typed at the start of a line.",
+            "scope": "resource"
+          },
+          "robotcode.completion.suggestOnSeparator": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open the completion list by itself when two or more spaces or a tab are typed after the content of a line, for example before an argument.",
+            "scope": "resource"
+          },
           "robotcode.inlayHints.parameterNames": {
             "type": "boolean",
             "default": true,

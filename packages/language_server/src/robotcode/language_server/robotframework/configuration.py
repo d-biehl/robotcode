@@ -28,6 +28,8 @@ class CompletionConfig(ConfigBase):
     header_style: Optional[str] = None
     hide_private_keywords: bool = True
     hide_deprecated_keywords: bool = False
+    suggest_on_indentation: bool = False
+    suggest_on_separator: bool = True
 
 
 @config_section("robotcode.robocop")

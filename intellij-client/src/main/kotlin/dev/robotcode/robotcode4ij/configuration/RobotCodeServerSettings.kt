@@ -44,7 +44,9 @@ data class RobotCodeServerSettings(
         val filterDefaultLanguage: Boolean = false,
         val headerStyle: String? = null,
         val hidePrivateKeywords: Boolean = true,
-        val hideDeprecatedKeywords: Boolean = false
+        val hideDeprecatedKeywords: Boolean = false,
+        val suggestOnIndentation: Boolean = false,
+        val suggestOnSeparator: Boolean = true
     )
 
     // Unlike in VS Code, off by default: IntelliJ shows inlay hints all the time once they are on, and has no mode that
@@ -211,7 +213,9 @@ object RobotCodeServerSettingsMapper {
                     // the server would use a header style of only spaces as it is
                     headerStyle = state.completionHeaderStyle?.takeIf { it.isNotBlank() },
                     hidePrivateKeywords = state.completionHidePrivateKeywords,
-                    hideDeprecatedKeywords = state.completionHideDeprecatedKeywords
+                    hideDeprecatedKeywords = state.completionHideDeprecatedKeywords,
+                    suggestOnIndentation = state.completionSuggestOnIndentation,
+                    suggestOnSeparator = state.completionSuggestOnSeparator
                 ),
                 inlayHints = RobotCodeServerSettings.InlayHints(
                     parameterNames = state.inlayHintsParameterNames,

@@ -54,6 +54,7 @@ from robotcode.core.lsp.types import (
     CompletionItemKind,
     CompletionItemLabelDetails,
     CompletionList,
+    CompletionTriggerKind,
     InsertTextFormat,
     MarkupContent,
     MarkupKind,
@@ -122,6 +123,29 @@ DEFAULT_HEADER_STYLE = "*** {name}s ***"
 DEFAULT_HEADER_STYLE_51 = "*** {name} ***"
 
 
+def _opens_on_typed_whitespace(
+    document: TextDocument, position: Position, context: Optional[CompletionContext], config: CompletionConfig
+) -> bool:
+    if (
+        context is None
+        or context.trigger_kind != CompletionTriggerKind.TRIGGER_CHARACTER
+        or context.trigger_character not in (" ", "\t")
+    ):
+        return True
+
+    lines = document.get_lines()
+    if position.line >= len(lines):
+        return True
+
+    before = lines[position.line][: position.character]
+    if not before.strip():
+        return config.suggest_on_indentation
+    # a single space after content stays inside the cell, e.g. between the words of a keyword name
+    if before.endswith(("  ", "\t")):
+        return config.suggest_on_separator
+    return True
+
+
 class RobotCompletionProtocolPart(RobotLanguageServerProtocolPart):
     _logger = LoggingDescriptor()
 
@@ -167,10 +191,13 @@ class RobotCompletionProtocolPart(RobotLanguageServerProtocolPart):
         position: Position,
         context: Optional[CompletionContext],
     ) -> Union[List[CompletionItem], CompletionList, None]:
+        config = self.get_config(document)
+        if not _opens_on_typed_whitespace(document, position, context, config):
+            return None
+
         namespace = self.parent.documents_cache.get_initialized_namespace(document)
         model = self.parent.documents_cache.get_model(document)
 
-        config = self.get_config(document)
         self.doc_cache = {}
         return CompletionCollector(
             self,

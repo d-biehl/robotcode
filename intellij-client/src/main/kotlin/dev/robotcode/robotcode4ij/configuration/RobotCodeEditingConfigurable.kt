@@ -41,6 +41,14 @@ class RobotCodeEditingConfigurable(private val project: Project) : BoundSearchab
                     checkBox(RobotCodeBundle.message("settings.editing.completion.hideDeprecatedKeywords"))
                         .bindSelected(settings::completionHideDeprecatedKeywords)
                 }.rowComment(RobotCodeBundle.message("settings.editing.completion.hideDeprecatedKeywords.comment"))
+                row {
+                    checkBox(RobotCodeBundle.message("settings.editing.completion.suggestOnIndentation"))
+                        .bindSelected(settings::completionSuggestOnIndentation)
+                }.rowComment(RobotCodeBundle.message("settings.editing.completion.suggestOnIndentation.comment"))
+                row {
+                    checkBox(RobotCodeBundle.message("settings.editing.completion.suggestOnSeparator"))
+                        .bindSelected(settings::completionSuggestOnSeparator)
+                }.rowComment(RobotCodeBundle.message("settings.editing.completion.suggestOnSeparator.comment"))
             }
             group(RobotCodeBundle.message("settings.editing.inlayHints")) {
                 row {

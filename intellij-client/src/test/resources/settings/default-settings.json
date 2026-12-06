@@ -3,7 +3,9 @@
     "completion": {
       "filterDefaultLanguage": false,
       "hidePrivateKeywords": true,
-      "hideDeprecatedKeywords": false
+      "hideDeprecatedKeywords": false,
+      "suggestOnIndentation": false,
+      "suggestOnSeparator": true
     },
     "inlayHints": {
       "parameterNames": false,

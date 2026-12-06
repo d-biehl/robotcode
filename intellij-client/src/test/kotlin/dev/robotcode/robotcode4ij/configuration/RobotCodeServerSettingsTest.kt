@@ -57,6 +57,8 @@ class RobotCodeServerSettingsTest {
         assertEquals("*** {name}", state.completionHeaderStyle)
         assertTrue(state.completionHidePrivateKeywords)
         assertFalse(state.completionHideDeprecatedKeywords)
+        assertFalse(state.completionSuggestOnIndentation)
+        assertTrue(state.completionSuggestOnSeparator)
         assertFalse(state.inlayHintsParameterNames)
         assertTrue(state.inlayHintsNamespaces)
 
@@ -68,7 +70,9 @@ class RobotCodeServerSettingsTest {
                   "filterDefaultLanguage": true,
                   "headerStyle": "*** {name}",
                   "hidePrivateKeywords": true,
-                  "hideDeprecatedKeywords": false
+                  "hideDeprecatedKeywords": false,
+                  "suggestOnIndentation": false,
+                  "suggestOnSeparator": true
                 }
                 """
             ),
@@ -91,6 +95,8 @@ class RobotCodeServerSettingsTest {
             completionHeaderStyle = "*** {name}"
             completionHidePrivateKeywords = false
             completionHideDeprecatedKeywords = true
+            completionSuggestOnIndentation = true
+            completionSuggestOnSeparator = false
             inlayHintsParameterNames = true
             inlayHintsNamespaces = true
         }
@@ -404,6 +410,8 @@ class RobotCodeServerSettingsTest {
             completionHeaderStyle = "*** {name}"
             completionHidePrivateKeywords = false
             completionHideDeprecatedKeywords = true
+            completionSuggestOnIndentation = true
+            completionSuggestOnSeparator = false
             inlayHintsParameterNames = true
             inlayHintsNamespaces = true
         }
@@ -420,7 +428,9 @@ class RobotCodeServerSettingsTest {
                       "filterDefaultLanguage": true,
                       "headerStyle": "*** {name}",
                       "hidePrivateKeywords": false,
-                      "hideDeprecatedKeywords": true
+                      "hideDeprecatedKeywords": true,
+                      "suggestOnIndentation": true,
+                      "suggestOnSeparator": false
                     }
                     """
                 )

@@ -33,6 +33,8 @@ Completion appears as you type, or with <kbd>Ctrl+Space</kbd>. It offers what fi
 
 Keywords that are tagged `robot:private` and defined in another file are not offered, and deprecated keywords are offered struck through. The settings [`robotcode.completion.hidePrivateKeywords`](/reference/vscode-settings/#robotcode.completion.hidePrivateKeywords) and [`robotcode.completion.hideDeprecatedKeywords`](/reference/vscode-settings/#robotcode.completion.hideDeprecatedKeywords) change that.
 
+Indenting a line doesn't open the list by itself, so <kbd>Tab</kbd> keeps inserting spaces. Two or more spaces or a tab after the content of a line do open it, for example with the named arguments after `Log`. The settings [`robotcode.completion.suggestOnIndentation`](/reference/vscode-settings/#robotcode.completion.suggestOnIndentation) and [`robotcode.completion.suggestOnSeparator`](/reference/vscode-settings/#robotcode.completion.suggestOnSeparator) change that.
+
 ## Signature help
 
 While you type the arguments of a keyword call, the signature help shows the keyword's arguments and its documentation, and highlights the argument at the cursor. <kbd>Ctrl+Shift+Space</kbd> (<kbd>Shift+Cmd+Space</kbd> on macOS) opens it at any argument.

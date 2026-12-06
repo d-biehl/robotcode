@@ -105,6 +105,22 @@ Do not offer deprecated keywords, wherever they are defined. When disabled, they
 - **Default:** `false`
 - **Can be set in:** user, remote, workspace and folder settings
 
+### `robotcode.completion.suggestOnIndentation` {#robotcode.completion.suggestOnIndentation}
+
+Open the completion list by itself when spaces or a tab are typed at the start of a line.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Can be set in:** user, remote, workspace and folder settings
+
+### `robotcode.completion.suggestOnSeparator` {#robotcode.completion.suggestOnSeparator}
+
+Open the completion list by itself when two or more spaces or a tab are typed after the content of a line, for example before an argument.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Can be set in:** user, remote, workspace and folder settings
+
 ### `robotcode.inlayHints.parameterNames` {#robotcode.inlayHints.parameterNames}
 
 Enable/disable inlay hints for parameter names.

@@ -59,6 +59,8 @@ class RobotCodeProjectConfiguration(private val project: Project) :
         var completionHeaderStyle by string()
         var completionHidePrivateKeywords by property(defaultValue = true)
         var completionHideDeprecatedKeywords by property(defaultValue = false)
+        var completionSuggestOnIndentation by property(defaultValue = false)
+        var completionSuggestOnSeparator by property(defaultValue = true)
         var inlayHintsParameterNames by property(defaultValue = false)
         var inlayHintsNamespaces by property(defaultValue = false)
 
@@ -142,6 +144,8 @@ class RobotCodeProjectConfiguration(private val project: Project) :
     var completionHeaderStyle by stringDelegate(ProjectState::completionHeaderStyle)
     var completionHidePrivateKeywords by delegate(ProjectState::completionHidePrivateKeywords)
     var completionHideDeprecatedKeywords by delegate(ProjectState::completionHideDeprecatedKeywords)
+    var completionSuggestOnIndentation by delegate(ProjectState::completionSuggestOnIndentation)
+    var completionSuggestOnSeparator by delegate(ProjectState::completionSuggestOnSeparator)
     var inlayHintsParameterNames by delegate(ProjectState::inlayHintsParameterNames)
     var inlayHintsNamespaces by delegate(ProjectState::inlayHintsNamespaces)
     var analysisDiagnosticMode by stringDelegate(ProjectState::analysisDiagnosticMode)
