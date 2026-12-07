@@ -40,7 +40,7 @@ class RobotCodeTokensFileViewProvider(
 
     override fun addSemanticToken(textRange: TextRange, tokenType: String?, tokenModifiers: List<String>?) {
         if (hidesServerTokens(textRange, tokenModifiers, ::getSemanticTokenTextRange)) return
-        super.addSemanticToken(textRange, standardTokenTypes[tokenType] ?: tokenType, tokenModifiers)
+        super.addSemanticToken(textRange, tokenType, tokenModifiers)
         if (tokenType == null || textRange.isEmpty) return
         val stamp = getPsi(baseLanguage)?.modificationStamp ?: return
         val tokens = recorded.updateAndGet { if (it.stamp == stamp) it else RecordedTokens(stamp) }
@@ -86,13 +86,6 @@ class RobotCodeTokensFileViewProvider(
 
     private class RecordedToken(val endOffset: Int, val type: String)
 }
-
-// LSP4IJ makes references and declarations only of tokens of the standard types. A reference is underlined on
-// Ctrl+hover and resolved at its own place, so keyword calls get the standard type of a function call. The name in a
-// keyword's definition gets it too: with the server's `declaration` modifier LSP4IJ takes it for a declaration, asks
-// the server nothing on Ctrl+click there and shows the keyword's documentation on Ctrl+hover
-private val standardTokenTypes =
-    mapOf("keywordCall" to "function", "keywordCallInner" to "function", "keywordName" to "function")
 
 // After a successful Go to Declaration, LSP4IJ marks the whole PSI element as one reference token. It passes no
 // modifiers, while tokens from the language server always come with a list. A keyword call such as
