@@ -12,7 +12,9 @@ mocks, or analyzer bootstrapping.
 
 import io
 import os
+import shutil
 import sys
+import tempfile
 from ast import AST
 from typing import Any, Callable, Iterator, Optional, TextIO
 
@@ -63,6 +65,20 @@ def no_cache_dir_from_the_environment() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.delenv("ROBOTCODE_CACHE_DIR", raising=False)
         yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sessions_dir_of_the_test_run() -> Iterator[None]:
+    """Give the test run a folder of sessions of its own, also where `ROBOTCODE_SESSIONS_DIR` is set.
+
+    Tests compare and stop the sessions in that folder, which in the folder of the user would also meet the
+    developer's sessions and those of other test runs. Short, as the path of a Unix socket in it must be.
+    """
+    folder = tempfile.mkdtemp(prefix="rc-")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", folder)
+        yield
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 # --------------------------------------------------------------------------

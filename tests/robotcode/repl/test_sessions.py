@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, Iterator, List, Optional
 
 import click
+import platformdirs
 import pytest
 from click.testing import CliRunner, Result
 
@@ -576,9 +577,7 @@ def test_start_says_why_where_the_folder_of_the_sessions_cant_be_written(
 ) -> None:
     # A file in the place of the folder keeps it from being created, as a read-only folder does in a sandbox.
     (tmp_path / "robotcode").write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        "robotcode.repl._session.platformdirs.user_runtime_dir", lambda *args, **kwargs: str(tmp_path / "robotcode")
-    )
+    monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", str(tmp_path / "robotcode" / "sessions"))
 
     result = _robotcode("session", "start", "repl")
 
@@ -590,16 +589,13 @@ def test_start_says_why_where_the_folder_of_the_sessions_cant_be_written(
     assert listed.stdout == "No session is open.\n"
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux takes the folder of the sessions from the environment")
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows opens the channel of a session outside its folder")
 def test_start_says_why_where_the_session_cant_open_its_channel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A path too long for a Unix socket keeps the session from opening its channel, as a sandbox that forbids sockets
     # does.
-    # Open only to the user, or platformdirs takes the runtime folder of the user instead.
-    runtime = tmp_path / ("x" * 100)
-    runtime.mkdir(mode=0o700)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", str(tmp_path / ("x" * 100)))
 
     result = _robotcode("session", "start", "repl")
 
@@ -663,7 +659,9 @@ def test_a_session_process_that_cant_be_started_leaves_no_files(
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux takes the folder of the sessions from the environment")
 def test_no_warning_without_a_runtime_folder_in_the_environment(session_project: Path) -> None:
     # As in a container. In a process of its own, as pytest catches the warnings of its own process.
-    env = {name: value for name, value in os.environ.items() if name != "XDG_RUNTIME_DIR"}
+    env = {
+        name: value for name, value in os.environ.items() if name not in ("XDG_RUNTIME_DIR", "ROBOTCODE_SESSIONS_DIR")
+    }
     result = subprocess.run(
         [sys.executable, "-m", "robotcode.cli", "session", "list"],
         capture_output=True,
@@ -675,6 +673,80 @@ def test_no_warning_without_a_runtime_folder_in_the_environment(session_project:
 
     assert result.returncode == 0, result.stderr
     assert "RuntimeDirWarning" not in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# The folder of the sessions from the environment
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sessions_folder(short_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """`short_folder` as the folder of the sessions, set by `ROBOTCODE_SESSIONS_DIR`."""
+    monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", str(short_folder))
+    return short_folder
+
+
+def test_a_folder_set_in_the_environment_holds_the_sessions(sessions_folder: Path, session_project: Path) -> None:
+    session_id = _started(_robotcode("session", "start", "repl"))
+    try:
+        assert (sessions_folder / f"{session_id}.json").is_file()
+        assert session_id in _robotcode("session", "list").stdout
+    finally:
+        _robotcode("session", "stop", session_id)
+
+
+def test_a_command_without_the_variable_doesnt_list_the_sessions_of_the_folder(
+    sessions_folder: Path, session_project: Path
+) -> None:
+    session_id = _started(_robotcode("session", "start", "repl"))
+    try:
+        env = {name: value for name, value in os.environ.items() if name != "ROBOTCODE_SESSIONS_DIR"}
+        listed = subprocess.run(
+            [sys.executable, "-m", "robotcode.cli", "session", "list"],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=session_project,
+            check=False,
+        )
+
+        assert listed.returncode == 0, listed.stderr
+        assert session_id not in listed.stdout
+    finally:
+        _robotcode("session", "stop", session_id)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_a_missing_folder_is_created_open_only_to_the_user(
+    short_folder: Path, session_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = short_folder / "new" / "s"
+    monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", str(folder))
+
+    session_id = _started(_robotcode("session", "start", "repl"))
+    try:
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    finally:
+        _robotcode("session", "stop", session_id)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_a_folder_that_exists_keeps_its_mode(sessions_folder: Path, session_project: Path) -> None:
+    sessions_folder.chmod(0o755)
+
+    session_id = _started(_robotcode("session", "start", "repl"))
+    try:
+        assert stat.S_IMODE(sessions_folder.stat().st_mode) == 0o755
+        assert stat.S_IMODE((sessions_folder / f"{session_id}.json").stat().st_mode) == 0o600
+    finally:
+        _robotcode("session", "stop", session_id)
+
+
+def test_an_empty_value_keeps_the_folder_of_platformdirs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ROBOTCODE_SESSIONS_DIR", "")
+
+    assert sessions_dir() == Path(platformdirs.user_runtime_dir("robotcode", appauthor=False), "sessions")
 
 
 # ---------------------------------------------------------------------------
@@ -757,14 +829,12 @@ def test_stop_project_ends_the_sessions_of_the_project(
     assert read_entry(in_b) is not None
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux takes the folder of the sessions from the environment")
-def test_stop_all_ends_all_sessions_of_the_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # A folder of sessions of its own, so that the test doesn't end the developer's sessions, and a short one, as the
-    # path of a Unix socket must be.
-    runtime = Path(tempfile.mkdtemp(prefix="rc-"))
+def test_stop_all_ends_all_sessions_of_the_user(
+    sessions_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A folder of sessions of its own, so that `--all` doesn't end the sessions the module shares.
     ids: List[str] = []
     try:
-        monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
         for name in ("a", "b"):
             (tmp_path / name).mkdir()
             (tmp_path / name / "robot.toml").write_text("", encoding="utf-8")
@@ -780,7 +850,6 @@ def test_stop_all_ends_all_sessions_of_the_user(tmp_path: Path, monkeypatch: pyt
         for session_id in ids:
             if read_entry(session_id) is not None:
                 _robotcode("session", "stop", session_id)
-        shutil.rmtree(runtime, ignore_errors=True)
 
 
 def test_an_idle_session_ends(started: List[str]) -> None:
@@ -1558,17 +1627,3 @@ def test_start_says_why_where_the_named_pipe_of_the_session_is_taken(monkeypatch
         assert result.exit_code == 252, result.output
         assert "[ ERROR ] Can't open the channel of the session at " in result.output
         assert "Traceback" not in result.output
-
-
-@pytest.mark.skipif(sys.platform == "linux", reason="Linux runs `stop --all` with a folder of sessions of its own")
-def test_stop_all_ends_the_sessions_it_finds(started: List[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    ids = [_started(_start(started, "repl")) for _ in range(2)]
-    entries = [read_entry(session_id) for session_id in ids]
-    # Only these, so that the developer's sessions stay open.
-    monkeypatch.setattr(session_cli, "open_sessions", lambda: entries)
-
-    result = _robotcode("session", "stop", "--all")
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout == "".join(f"Stopped session {session_id}.\n" for session_id in ids)
-    assert all(read_entry(session_id) is None for session_id in ids)

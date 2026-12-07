@@ -197,9 +197,17 @@ class SessionError(Exception):
     """A session can't start, for the reason in the message."""
 
 
+def _sessions_dir_from_environment() -> Optional[Path]:
+    value = os.environ.get("ROBOTCODE_SESSIONS_DIR")
+    return Path(value) if value else None
+
+
 def sessions_dir() -> Path:
-    """The folder of the files of the open sessions."""
-    return Path(platformdirs.user_runtime_dir("robotcode", appauthor=False), "sessions")
+    """The folder of the files of the open sessions: the one `ROBOTCODE_SESSIONS_DIR` names, else the runtime folder
+    of the user."""
+    return _sessions_dir_from_environment() or Path(
+        platformdirs.user_runtime_dir("robotcode", appauthor=False), "sessions"
+    )
 
 
 def create_sessions_dir() -> Path:
@@ -208,8 +216,9 @@ def create_sessions_dir() -> Path:
     sandbox."""
     path = sessions_dir()
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if sys.platform != "win32":
-        # `mkdir` doesn't change the mode of a folder that exists already.
+    # `mkdir` doesn't change the mode of a folder that exists already. A folder the user chose keeps its mode; the key
+    # in the session files, which only the user can read, keeps other users out of the sessions.
+    if sys.platform != "win32" and _sessions_dir_from_environment() is None:
         os.chmod(path, 0o700)
     return path
 

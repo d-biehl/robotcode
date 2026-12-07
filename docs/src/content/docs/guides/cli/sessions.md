@@ -201,6 +201,8 @@ $ robotcode --format json session wait debug-14dc7014
 
 Each open session has a file in a folder only you can open: `$XDG_RUNTIME_DIR/robotcode/sessions` on Linux, `~/Library/Caches/TemporaryItems/robotcode/sessions` on macOS and `%LOCALAPPDATA%\Temp\robotcode\sessions` on Windows. The `session` commands find a session by its ID there and talk to it over a local channel, a Unix socket on Linux and macOS and a named pipe on Windows, which takes only requests that bring the session's key from that file. The output of a session stays in its memory until a `session` command gets it; no file holds it. A session whose process has gone, after a crash for example, is removed by the next `session` command that finds its file.
 
+The environment variable `ROBOTCODE_SESSIONS_DIR` moves that folder, for example to another drive or when you can't use the default one. Give an absolute path. RobotCode creates a missing folder, open only to you, and leaves the permissions of a folder that exists as they are; the files of the sessions stay readable only by you. On Linux and macOS the Unix socket of a session lies in that folder, and a socket's path may have at most 108 characters on Linux and 104 on macOS, so keep the path short. A `session` command sees only the sessions in its own folder: one that runs without the same value doesn't find them.
+
 ## Where sessions can't run
 
 A session has to write that folder, open its channel and keep running after the command that started it has returned. Whether it can depends on what the sandbox of an AI agent covers:
