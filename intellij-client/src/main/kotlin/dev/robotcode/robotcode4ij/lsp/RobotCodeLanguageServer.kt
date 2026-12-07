@@ -99,16 +99,6 @@ class RobotCodeLanguageServer(
         }
     }
 
-    // A process that the IDE's WSL agent started has no process id on the Windows side, and its pid() throws. LSP4IJ
-    // reads the id after start() only to show it, and would fail the start.
-    override fun getPid(): Long? {
-        return try {
-            super.getPid()
-        } catch (_: UnsupportedOperationException) {
-            null
-        }
-    }
-
     override fun start() {
         try {
             when (mode()) {
