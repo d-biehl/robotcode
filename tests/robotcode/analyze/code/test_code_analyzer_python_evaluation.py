@@ -32,6 +32,7 @@ def _problems(
     python_evaluation: Optional[CapabilityLevel] = None,
     profile: Optional[RobotBaseProfile] = None,
     messages: Optional[List[str]] = None,
+    semantic_model: bool = False,
 ) -> List[Problem]:
     """Analyze the project as `robotcode analyze code` does; the 0-based line, severity and code of each problem
     of `suite.robot`, and its messages appended to `messages`."""
@@ -39,7 +40,7 @@ def _problems(
     analyzer = CodeAnalyzer(
         app=Application(),
         analysis_config=WorkspaceAnalysisConfig(
-            capabilities=AnalysisCapabilitiesConfig(python_evaluation=python_evaluation)
+            capabilities=AnalysisCapabilitiesConfig(python_evaluation=python_evaluation), semantic_model=semantic_model
         ),
         robot_profile=profile if profile is not None else RobotBaseProfile(),
         root_folder=root,

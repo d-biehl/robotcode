@@ -43,7 +43,7 @@ def _resolve(mocker: MockerFixture, manager: Any, imports: List[Any]) -> Any:
 class TestDefaultLibraries:
     def test_errors_of_a_default_library_document_are_reported(self, mocker: MockerFixture) -> None:
         im = mocker.MagicMock()
-        im.get_libdoc_for_library_import_with_meta.side_effect = lambda name, *args, **kwargs: (
+        im.get_libdoc_for_resolved_library_import.side_effect = lambda name, *args, **kwargs: (
             _lib_doc(
                 mocker,
                 name,
@@ -64,7 +64,7 @@ class TestDefaultLibraries:
 
     def test_default_libraries_without_errors_report_nothing(self, mocker: MockerFixture) -> None:
         im = mocker.MagicMock()
-        im.get_libdoc_for_library_import_with_meta.side_effect = lambda name, *args, **kwargs: (
+        im.get_libdoc_for_resolved_library_import.side_effect = lambda name, *args, **kwargs: (
             _lib_doc(mocker, name),
             None,
         )
@@ -95,7 +95,7 @@ def _strict_import(source: str = _SOURCE, line_no: int = 2) -> LibraryImport:
 
 def _manager(mocker: MockerFixture, strict_doc: Any) -> Any:
     im = mocker.MagicMock()
-    im.get_libdoc_for_library_import_with_meta.side_effect = lambda name, *args, **kwargs: (
+    im.get_libdoc_for_resolved_library_import.side_effect = lambda name, *args, **kwargs: (
         strict_doc if name == "StrictLib.py" else _lib_doc(mocker, name),
         None,
     )
@@ -144,7 +144,7 @@ class TestLoadedWithoutArguments:
         resource_doc.import_error = None
         resource_doc.keywords = [mocker.MagicMock()]
         resource_doc.loaded_without_arguments = False
-        im.get_resource_doc_for_resource_import_with_meta.return_value = (resource_doc, None)
+        im.get_resource_doc_for_resolved_resource_import.return_value = (resource_doc, None)
 
         resolved = _resolve(
             mocker,
@@ -162,5 +162,5 @@ class TestLoadedWithoutArguments:
             ],
         )
 
-        assert "StrictLib.py" in [c.args[0] for c in im.get_libdoc_for_library_import_with_meta.call_args_list]
+        assert "StrictLib.py" in [c.args[0] for c in im.get_libdoc_for_resolved_library_import.call_args_list]
         assert not [d for d in resolved.diagnostics if d.code == DiagnosticError.LIBRARY_LOADED_WITHOUT_ARGUMENTS]

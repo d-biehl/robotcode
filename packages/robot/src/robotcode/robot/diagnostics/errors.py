@@ -33,6 +33,7 @@ class Error:
     RESOURCE_IMPORT_FAILED = "ResourceImportFailed"
     VARIABLES_IMPORT_FAILED = "VariablesImportFailed"
     VARIABLE_NEEDS_PYTHON_EVALUATION = "VariableNeedsPythonEvaluation"
+    VARIABLE_VALUE_UNKNOWN = "VariableValueUnknown"
     UNKNOWN_CAPABILITY = "UnknownCapability"
     DEPRECATED_KEYWORD = "DeprecatedKeyword"
     KEYWORD_CONTAINS_ERRORS = "KeywordContainsErrors"

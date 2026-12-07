@@ -263,9 +263,10 @@ class RobotWorkspaceProtocolPart(RobotLanguageServerProtocolPart):
                 continue
 
             for failed in namespace.failed_imports:
-                if failed.found:
+                # a name whose variables couldn't be replaced names no file
+                if failed.found or failed.name is None:
                     continue
-                file = imports_manager.find_import_source(failed.imp, failed.base_dir, failed.variables)
+                file = imports_manager.find_import_source(failed.imp, failed.name, failed.base_dir)
                 if file is not None:
                     result.append(file)
         return result

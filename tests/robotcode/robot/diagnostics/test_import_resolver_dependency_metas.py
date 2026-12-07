@@ -75,7 +75,7 @@ def _var_doc(mocker: MockerFixture, source: str) -> Any:
 
 def _make_manager(mocker: MockerFixture, lib_meta: Optional[Any] = None) -> Any:
     im = mocker.MagicMock()
-    im.get_libdoc_for_library_import_with_meta.side_effect = lambda name, *args, **kwargs: (
+    im.get_libdoc_for_resolved_library_import.side_effect = lambda name, *args, **kwargs: (
         _lib_doc(mocker, name),
         lib_meta,
     )
@@ -118,7 +118,7 @@ class TestResourceMetas:
     def test_records_meta_under_resolved_source(self, mocker: MockerFixture) -> None:
         im = _make_manager(mocker)
         meta = RobotFileMeta("/project/common.resource", DiskInfo(100, 17))
-        im.get_resource_doc_for_resource_import_with_meta.return_value = (
+        im.get_resource_doc_for_resolved_resource_import.return_value = (
             _res_doc(mocker, "/project/common.resource"),
             meta,
         )
@@ -131,7 +131,7 @@ class TestResourceMetas:
         im = _make_manager(mocker)
         meta1 = RobotFileMeta("/project/common.resource", DiskInfo(100, 17))
         meta2 = RobotFileMeta("/project/common.resource", DiskInfo(200, 18))
-        im.get_resource_doc_for_resource_import_with_meta.side_effect = [
+        im.get_resource_doc_for_resolved_resource_import.side_effect = [
             (_res_doc(mocker, "/project/common.resource", source_id=(1, 1)), meta1),
             (_res_doc(mocker, "/project/common.resource", source_id=(1, 1)), meta2),
         ]
@@ -147,7 +147,7 @@ class TestResourceMetas:
         outer_doc = _res_doc(mocker, "/project/outer.resource")
         outer_doc.resource_imports = [_res_import("inner.resource", source="/project/outer.resource")]
         outer_meta = RobotFileMeta("/project/outer.resource", DiskInfo(100, 17))
-        im.get_resource_doc_for_resource_import_with_meta.side_effect = [
+        im.get_resource_doc_for_resolved_resource_import.side_effect = [
             (outer_doc, outer_meta),
             (inner_doc, inner_meta),
         ]
@@ -159,7 +159,7 @@ class TestResourceMetas:
 
     def test_dirty_resource_recorded_as_none(self, mocker: MockerFixture) -> None:
         im = _make_manager(mocker)
-        im.get_resource_doc_for_resource_import_with_meta.return_value = (
+        im.get_resource_doc_for_resolved_resource_import.return_value = (
             _res_doc(mocker, "/project/common.resource"),
             None,
         )
@@ -174,7 +174,7 @@ class TestVariablesMetas:
     def test_records_meta_under_import_name(self, mocker: MockerFixture) -> None:
         im = _make_manager(mocker)
         meta = mocker.MagicMock()
-        im.get_libdoc_for_variables_import_with_meta.return_value = (_var_doc(mocker, "/project/vars.py"), meta)
+        im.get_libdoc_for_resolved_variables_import.return_value = (_var_doc(mocker, "/project/vars.py"), meta)
 
         resolved = _resolve(mocker, im, [_var_import("vars.py")])
 
@@ -213,9 +213,9 @@ class TestNoneMetaIsKept:
 
     def _manager_with_lib_metas(self, mocker: MockerFixture, metas: Any) -> Any:
         im = _make_manager(mocker, lib_meta=mocker.MagicMock())
-        default = im.get_libdoc_for_library_import_with_meta.side_effect
+        default = im.get_libdoc_for_resolved_library_import.side_effect
         pending = list(metas)
-        im.get_libdoc_for_library_import_with_meta.side_effect = lambda name, *args, **kwargs: (
+        im.get_libdoc_for_resolved_library_import.side_effect = lambda name, *args, **kwargs: (
             (_lib_doc(mocker, name), pending.pop(0)) if name == "SlowLib" else default(name, *args, **kwargs)
         )
         return im
@@ -244,7 +244,7 @@ class TestNoneMetaIsKept:
 
     def test_variables_meta_stays_none_when_a_later_import_of_the_name_has_one(self, mocker: MockerFixture) -> None:
         im = _make_manager(mocker)
-        im.get_libdoc_for_variables_import_with_meta.side_effect = [
+        im.get_libdoc_for_resolved_variables_import.side_effect = [
             (_var_doc(mocker, "/project/vars.py"), None),
             (_var_doc(mocker, "/project/vars.py"), mocker.MagicMock()),
         ]
@@ -259,7 +259,7 @@ class TestNoneMetaIsKept:
 
     def test_variables_meta_becomes_none_when_a_later_import_of_the_name_has_none(self, mocker: MockerFixture) -> None:
         im = _make_manager(mocker)
-        im.get_libdoc_for_variables_import_with_meta.side_effect = [
+        im.get_libdoc_for_resolved_variables_import.side_effect = [
             (_var_doc(mocker, "/project/vars.py"), mocker.MagicMock()),
             (_var_doc(mocker, "/project/vars.py"), None),
         ]

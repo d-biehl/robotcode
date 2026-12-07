@@ -205,6 +205,8 @@ class _LibrariesEntry(_ImportEntry):
         parent: "ImportsManager",
         name: str,
         args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
         variables: Optional[Dict[str, Any]] = None,
@@ -214,6 +216,9 @@ class _LibrariesEntry(_ImportEntry):
         super().__init__(parent)
         self.name = name
         self.args = args
+        # the module or file the name refers to, and the arguments with their variables replaced
+        self.import_name = import_name
+        self.resolved_args = resolved_args
         self.working_dir = working_dir
         self.base_dir = base_dir
         self.variables = variables
@@ -275,6 +280,8 @@ class _LibrariesEntry(_ImportEntry):
         self._lib_doc, self._meta = self.parent._get_library_libdoc(
             self.name,
             self.args,
+            self.import_name,
+            self.resolved_args,
             self.working_dir,
             self.base_dir,
             self.variables,
@@ -497,21 +504,24 @@ class _VariablesEntry(_ImportEntry):
         self,
         name: str,
         args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
         parent: "ImportsManager",
         variables: Optional[Dict[str, Any]] = None,
-        resolve_variables: bool = True,
         resolve_command_line_vars: bool = True,
         python_evaluation: PythonEvaluation = PythonEvaluation(),
     ) -> None:
         super().__init__(parent)
         self.name = name
         self.args = args
+        # the module or file the name refers to, and the arguments with their variables replaced
+        self.import_name = import_name
+        self.resolved_args = resolved_args
         self.working_dir = working_dir
         self.base_dir = base_dir
         self.variables = variables
-        self.resolve_variables = resolve_variables
         self.resolve_command_line_vars = resolve_command_line_vars
         self.python_evaluation = python_evaluation
         self._lib_doc: Optional[VariablesDoc] = None
@@ -554,10 +564,11 @@ class _VariablesEntry(_ImportEntry):
         self._lib_doc, self._meta = self.parent._get_variables_libdoc(
             self.name,
             self.args,
+            self.import_name,
+            self.resolved_args,
             self.working_dir,
             self.base_dir,
             self.variables,
-            self.resolve_variables,
             self.resolve_command_line_vars,
             self.python_evaluation,
         )
@@ -1518,11 +1529,20 @@ class ImportsManager:
         variables: Optional[Dict[str, Optional[Any]]] = None,
         python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[Optional[LibraryMetaData], str, bool]:
-        import_name = name
-        ignore_arguments = False
         try:
             import_name = self.find_library(name, base_dir, variables, python_evaluation)
+        except (SystemExit, KeyboardInterrupt):
+            raise
+        except BaseException:
+            return None, name, False
 
+        meta, ignore_arguments = self._get_library_meta_of(import_name)
+        return meta, import_name, ignore_arguments
+
+    def _get_library_meta_of(self, import_name: str) -> Tuple[Optional[LibraryMetaData], bool]:
+        """The meta of the module or file `import_name`, and whether the library's arguments are ignored."""
+        ignore_arguments = False
+        try:
             result: Optional[LibraryMetaData] = None
             module_spec: Optional[ModuleSpec] = None
             if is_library_by_path(import_name):
@@ -1562,15 +1582,15 @@ class ImportsManager:
                         ),
                         context_name="import",
                     )
-                    return None, import_name, ignore_arguments
+                    return None, ignore_arguments
 
-            return result, import_name, ignore_arguments
+            return result, ignore_arguments
         except (SystemExit, KeyboardInterrupt):
             raise
         except BaseException:
             pass
 
-        return None, import_name, ignore_arguments
+        return None, ignore_arguments
 
     def get_variables_meta(
         self,
@@ -1581,7 +1601,6 @@ class ImportsManager:
         resolve_command_line_vars: bool = True,
         python_evaluation: Optional[PythonEvaluation] = None,
     ) -> Tuple[Optional[LibraryMetaData], str]:
-        import_name = name
         try:
             import_name = self.find_variables(
                 name,
@@ -1591,7 +1610,16 @@ class ImportsManager:
                 resolve_command_line_vars=resolve_command_line_vars,
                 python_evaluation=python_evaluation,
             )
+        except (SystemExit, KeyboardInterrupt):
+            raise
+        except BaseException:
+            return None, name
 
+        return self._get_variables_meta_of(import_name), import_name
+
+    def _get_variables_meta_of(self, import_name: str) -> Optional[LibraryMetaData]:
+        """The meta of the module or file `import_name`."""
+        try:
             result: Optional[LibraryMetaData] = None
             module_spec: Optional[ModuleSpec] = None
             if is_variables_by_path(import_name):
@@ -1626,15 +1654,15 @@ class ImportsManager:
                             f" {result.origin or '' if result is not None else ''} for caching."
                         )
                     )
-                    return None, import_name
+                    return None
 
-            return result, import_name
+            return result
         except (SystemExit, KeyboardInterrupt):
             raise
         except BaseException:
             pass
 
-        return None, name
+        return None
 
     def get_cached_library_meta(self, cache_key: str) -> Optional[LibraryMetaData]:
         """Return the meta of a loaded library whose meta has the cache key `cache_key`, or None.
@@ -1684,6 +1712,10 @@ class ImportsManager:
                 self._find_library, name, base_dir, variables, self._evaluation(python_evaluation)
             )
 
+        return self._find_resolved_library(name, base_dir)
+
+    def _find_resolved_library(self, name: str, base_dir: str) -> str:
+        """The library of `name`, whose variables are replaced, looked up as written."""
         return self._library_files_cache.get(self._find_library_simple, name, base_dir)
 
     def _find_library(
@@ -1730,6 +1762,10 @@ class ImportsManager:
                 self.__find_resource, name, base_dir, file_type, variables, self._evaluation(python_evaluation)
             )
 
+        return self._find_resolved_resource(name, base_dir, file_type)
+
+    def _find_resolved_resource(self, name: str, base_dir: str, file_type: str = "Resource") -> str:
+        """The resource file of `name`, whose variables are replaced, looked up as written."""
         return self._resource_files_cache.get(self.__find_resource_simple, name, base_dir, file_type)
 
     @_logger.call
@@ -1777,6 +1813,10 @@ class ImportsManager:
                 resolve_command_line_vars,
                 self._evaluation(python_evaluation),
             )
+        return self._find_resolved_variables(name, base_dir)
+
+    def _find_resolved_variables(self, name: str, base_dir: str) -> str:
+        """The variable file of `name`, whose variables are replaced, looked up as written."""
         return self._variables_files_cache.get(self.__find_variables_simple, name, base_dir)
 
     @_logger.call
@@ -1808,23 +1848,18 @@ class ImportsManager:
 
         return name
 
-    def find_import_source(
-        self, imp: Import, base_dir: str, variables: Optional[Dict[str, Any]] = None
-    ) -> Optional[str]:
-        """The file an import refers to, or `None` when its file or module is not found. Nothing is loaded."""
-        if imp.name is None:
-            return None
-
-        python_evaluation = self.python_evaluation_of(imp)
+    def find_import_source(self, imp: Import, name: str, base_dir: str) -> Optional[str]:
+        """The file of `imp`, whose name with its variables replaced is `name`, or `None` when its file or module is
+        not found. Nothing is loaded."""
         try:
             if isinstance(imp, ResourceImport):
-                return self.find_resource(imp.name, base_dir, variables=variables, python_evaluation=python_evaluation)
+                return self._find_resolved_resource(name, base_dir)
 
             if isinstance(imp, LibraryImport):
-                name = self.find_library(imp.name, base_dir, variables, python_evaluation)
+                name = self._find_resolved_library(name, base_dir)
                 by_path = is_library_by_path(name)
             elif isinstance(imp, VariablesImport):
-                name = self.find_variables(imp.name, base_dir, variables, python_evaluation=python_evaluation)
+                name = self._find_resolved_variables(name, base_dir)
                 by_path = is_variables_by_path(name)
             else:
                 return None
@@ -1949,24 +1984,15 @@ class ImportsManager:
         self,
         name: str,
         args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
         variables: Optional[Dict[str, Any]],
         python_evaluation: PythonEvaluation,
     ) -> Tuple[LibraryDoc, Optional[LibraryMetaData]]:
-        meta, import_name, ignore_arguments = self.get_library_meta(name, base_dir, variables, python_evaluation)
-        cache_args = (
-            ()
-            if ignore_arguments
-            else resolve_args(
-                args,
-                working_dir,
-                base_dir,
-                self.get_resolvable_command_line_variables(),
-                variables,
-                python_evaluation,
-            )
-        )
+        meta, ignore_arguments = self._get_library_meta_of(import_name)
+        cache_args = () if ignore_arguments else resolved_args
 
         if meta is not None and not meta.has_errors:
             try:
@@ -2002,6 +2028,7 @@ class ImportsManager:
                     self.get_resolvable_command_line_variables(),
                     variables,
                     python_evaluation,
+                    import_name,
                 ),
                 f"Loading library {name!r} with args {args!r}",
             )
@@ -2048,8 +2075,7 @@ class ImportsManager:
     ) -> Tuple[LibraryDoc, Optional[LibraryMetaData]]:
         python_evaluation = self._evaluation(python_evaluation)
         with self._logger.measure_time(lambda: f"loading library {name}{args!r}", context_name="import"):
-            source = self.find_library(name, base_dir, variables, python_evaluation)
-
+            import_name = self.find_library(name, base_dir, variables, python_evaluation)
             resolved_args = resolve_args(
                 args,
                 str(self.root_folder),
@@ -2058,29 +2084,72 @@ class ImportsManager:
                 variables,
                 python_evaluation,
             )
-            entry_key = _LibrariesEntryKey(source, resolved_args)
+            return self._get_library_entry(
+                name, args, import_name, resolved_args, base_dir, sentinel, lambda: variables, python_evaluation
+            ).get_libdoc_with_meta()
 
-            with self._libaries_lock:
-                if entry_key not in self._libaries:
-                    self._libaries[entry_key] = _LibrariesEntry(
-                        self,
-                        name,
-                        args,
-                        str(self.root_folder),
-                        base_dir,
-                        variables=variables,
-                        ignore_reference=sentinel is None,
-                        python_evaluation=python_evaluation,
-                    )
+    @_logger.call
+    def get_libdoc_for_resolved_library_import(
+        self,
+        name: str,
+        args: Tuple[Any, ...],
+        resolved_args: Tuple[Any, ...],
+        base_dir: str,
+        variables: Callable[[], Optional[Dict[str, Any]]],
+        sentinel: Any = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
+    ) -> Tuple[LibraryDoc, Optional[LibraryMetaData]]:
+        """The documentation of a library imported by `name` and `args`, whose variables are replaced in `name` and
+        in `resolved_args`. `variables` gives the variables visible at the import, for the loading process; it is
+        called only when the library is not loaded with these arguments yet."""
+        python_evaluation = self._evaluation(python_evaluation)
+        with self._logger.measure_time(lambda: f"loading library {name}{args!r}", context_name="import"):
+            import_name = self._find_resolved_library(name, base_dir)
+            return self._get_library_entry(
+                name, args, import_name, resolved_args, base_dir, sentinel, variables, python_evaluation
+            ).get_libdoc_with_meta()
 
-                entry = self._libaries[entry_key]
+    def _get_library_entry(
+        self,
+        name: str,
+        args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
+        base_dir: str,
+        sentinel: Any,
+        variables: Callable[[], Optional[Dict[str, Any]]],
+        python_evaluation: PythonEvaluation,
+    ) -> _LibrariesEntry:
+        entry_key = _LibrariesEntryKey(import_name, resolved_args)
 
-                if not entry.ignore_reference and sentinel is not None and sentinel not in entry.references:
-                    fin = weakref.finalize(sentinel, self.__remove_library_entry, entry_key, entry)
-                    fin.atexit = False
-                    entry.references.add(sentinel)
+        with self._libaries_lock:
+            known = entry_key in self._libaries
+        # collected outside the lock, as they can be thousands
+        entry_variables = None if known else variables()
 
-            return entry.get_libdoc_with_meta()
+        with self._libaries_lock:
+            if entry_key not in self._libaries:
+                self._libaries[entry_key] = _LibrariesEntry(
+                    self,
+                    name,
+                    args,
+                    import_name,
+                    resolved_args,
+                    str(self.root_folder),
+                    base_dir,
+                    variables=variables() if known else entry_variables,
+                    ignore_reference=sentinel is None,
+                    python_evaluation=python_evaluation,
+                )
+
+            entry = self._libaries[entry_key]
+
+            if not entry.ignore_reference and sentinel is not None and sentinel not in entry.references:
+                fin = weakref.finalize(sentinel, self.__remove_library_entry, entry_key, entry)
+                fin.atexit = False
+                entry.references.add(sentinel)
+
+        return entry
 
     def get_libdoc_for_library_import(
         self,
@@ -2189,34 +2258,17 @@ class ImportsManager:
         self,
         name: str,
         args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
         working_dir: str,
         base_dir: str,
         variables: Optional[Dict[str, Any]],
-        resolve_variables: bool,
         resolve_command_line_vars: bool,
         python_evaluation: PythonEvaluation,
     ) -> Tuple[VariablesDoc, Optional[LibraryMetaData]]:
-        meta, import_name = self.get_variables_meta(
-            name,
-            base_dir,
-            variables,
-            resolve_variables,
-            resolve_command_line_vars=resolve_command_line_vars,
-            python_evaluation=python_evaluation,
-        )
+        meta = self._get_variables_meta_of(import_name)
         # the loading process gets the arguments as written and reports one that needs Python
-        cache_args = (
-            resolve_args(
-                args,
-                working_dir,
-                base_dir,
-                self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
-                variables,
-                python_evaluation,
-            )
-            if args
-            else ()
-        )
+        cache_args = resolved_args
 
         if meta is not None:
             try:
@@ -2249,6 +2301,7 @@ class ImportsManager:
                     self.get_resolvable_command_line_variables() if resolve_command_line_vars else None,
                     variables,
                     python_evaluation,
+                    import_name,
                 ),
                 f"Loading variables {name!r} with args {args!r}",
             )
@@ -2295,7 +2348,7 @@ class ImportsManager:
     ) -> Tuple[VariablesDoc, Optional[LibraryMetaData]]:
         python_evaluation = self._evaluation(python_evaluation)
         with self._logger.measure_time(lambda: f"getting libdoc for variables import {name}", context_name="import"):
-            source = self.find_variables(
+            import_name = self.find_variables(
                 name, base_dir, variables, resolve_variables, resolve_command_line_vars, python_evaluation
             )
 
@@ -2311,30 +2364,80 @@ class ImportsManager:
             else:
                 resolved_args = ()
 
-            entry_key = _VariablesEntryKey(source, resolved_args)
+            return self._get_variables_entry(
+                name,
+                args,
+                import_name,
+                resolved_args,
+                base_dir,
+                sentinel,
+                lambda: variables,
+                resolve_command_line_vars,
+                python_evaluation,
+            ).get_libdoc_with_meta()
 
-            with self._variables_lock:
-                if entry_key not in self._variables:
-                    self._variables[entry_key] = _VariablesEntry(
-                        name,
-                        args,
-                        str(self.root_folder),
-                        base_dir,
-                        self,
-                        variables=variables,
-                        resolve_variables=resolve_variables,
-                        resolve_command_line_vars=resolve_command_line_vars,
-                        python_evaluation=python_evaluation,
-                    )
+    @_logger.call
+    def get_libdoc_for_resolved_variables_import(
+        self,
+        name: str,
+        args: Tuple[Any, ...],
+        resolved_args: Tuple[Any, ...],
+        base_dir: str,
+        variables: Callable[[], Optional[Dict[str, Any]]],
+        sentinel: Any = None,
+        python_evaluation: Optional[PythonEvaluation] = None,
+    ) -> Tuple[VariablesDoc, Optional[LibraryMetaData]]:
+        """The documentation of a variable file imported by `name` and `args`, whose variables are replaced in `name`
+        and in `resolved_args`; see `get_libdoc_for_resolved_library_import`."""
+        python_evaluation = self._evaluation(python_evaluation)
+        with self._logger.measure_time(lambda: f"getting libdoc for variables import {name}", context_name="import"):
+            import_name = self._find_resolved_variables(name, base_dir)
+            return self._get_variables_entry(
+                name, args, import_name, resolved_args, base_dir, sentinel, variables, True, python_evaluation
+            ).get_libdoc_with_meta()
 
-                entry = self._variables[entry_key]
+    def _get_variables_entry(
+        self,
+        name: str,
+        args: Tuple[Any, ...],
+        import_name: str,
+        resolved_args: Tuple[Any, ...],
+        base_dir: str,
+        sentinel: Any,
+        variables: Callable[[], Optional[Dict[str, Any]]],
+        resolve_command_line_vars: bool,
+        python_evaluation: PythonEvaluation,
+    ) -> _VariablesEntry:
+        entry_key = _VariablesEntryKey(import_name, resolved_args)
 
-                if sentinel is not None and sentinel not in entry.references:
-                    entry.references.add(sentinel)
-                    fin = weakref.finalize(sentinel, self.__remove_variables_entry, entry_key, entry)
-                    fin.atexit = False
+        with self._variables_lock:
+            known = entry_key in self._variables
+        # collected outside the lock, as they can be thousands
+        entry_variables = None if known else variables()
 
-            return entry.get_libdoc_with_meta()
+        with self._variables_lock:
+            if entry_key not in self._variables:
+                self._variables[entry_key] = _VariablesEntry(
+                    name,
+                    args,
+                    import_name,
+                    resolved_args,
+                    str(self.root_folder),
+                    base_dir,
+                    self,
+                    variables=variables() if known else entry_variables,
+                    resolve_command_line_vars=resolve_command_line_vars,
+                    python_evaluation=python_evaluation,
+                )
+
+            entry = self._variables[entry_key]
+
+            if sentinel is not None and sentinel not in entry.references:
+                entry.references.add(sentinel)
+                fin = weakref.finalize(sentinel, self.__remove_variables_entry, entry_key, entry)
+                fin.atexit = False
+
+        return entry
 
     def get_libdoc_for_variables_import(
         self,
@@ -2367,7 +2470,11 @@ class ImportsManager:
         variables: Optional[Dict[str, Any]] = None,
         python_evaluation: Optional[PythonEvaluation] = None,
     ) -> _ResourcesEntry:
-        source = self.find_resource(name, base_dir, variables=variables, python_evaluation=python_evaluation)
+        return self._get_resource_entry(
+            name, self.find_resource(name, base_dir, variables=variables, python_evaluation=python_evaluation), sentinel
+        )
+
+    def _get_resource_entry(self, name: str, source: str, sentinel: Any) -> _ResourcesEntry:
         normalized_source = os.path.normpath(os.path.abspath(source))
 
         entry_key = _ResourcesEntryKey(normalized_source)
@@ -2416,6 +2523,15 @@ class ImportsManager:
             entry = self._get_entry_for_resource_import(name, base_dir, sentinel, variables, python_evaluation)
 
             return entry.get_resource_doc_with_meta()
+
+    def get_resource_doc_for_resolved_resource_import(
+        self, name: str, base_dir: str, sentinel: Any = None
+    ) -> Tuple[ResourceDoc, Optional[RobotFileMeta]]:
+        """The documentation of a resource file imported by `name`, whose variables are replaced."""
+        with self._logger.measure_time(lambda: f"getting resource doc for {name}", context_name="import"):
+            return self._get_resource_entry(
+                name, self._find_resolved_resource(name, base_dir), sentinel
+            ).get_resource_doc_with_meta()
 
     def get_resource_doc_for_resource_import(
         self,

@@ -84,7 +84,11 @@ class VariableScope:
     def as_robot_variables(self) -> Dict[str, Any]:
         """Build a name→value dict for RF variable resolution (e.g. in import paths).
 
-        Like the old ``get_suite_variables()``. Later definitions are overridden
-        by earlier ones (reversed iteration).
+        The variables come in precedence order, and of the same name the first one
+        counts, so that resolving them in this order with ``overwrite=False`` also
+        lets a name written otherwise (``${HOST}``, ``${host}``) follow the precedence.
         """
-        return {v.name: v.resolvable_value for v in reversed(list(self.iter_all()))}
+        result: Dict[str, Any] = {}
+        for v in self.iter_all():
+            result.setdefault(v.name, v.resolvable_value)
+        return result

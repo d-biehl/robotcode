@@ -161,6 +161,24 @@ def test_a_variable_file_created_later_resolves_the_failed_import(tmp_path: Path
         wait_until(lambda: _failed_imports(protocol, project / "suite.robot") == 0, "the import still fails")
 
 
+def test_a_file_created_later_resolves_a_failed_import_with_a_variable_in_its_name(tmp_path: Path) -> None:
+    project = write_project(
+        tmp_path,
+        {
+            "suite.robot": "*** Settings ***\nVariables    ${CURDIR}/sub/vars.py\nResource    ${NOPE}/k.resource\n"
+            "\n*** Test Cases ***\nFirst\n    Log    ${X}\n"
+        },
+    )
+    with language_server(project) as protocol:
+        assert _failed_imports(protocol, project / "suite.robot") == 2
+
+        write_project(project, {"sub/vars.py": "X = 1\n"})
+
+        # the name with a variable that doesn't exist names no file
+        assert _check(protocol) == [("vars.py", FileChangeType.CREATED)]
+        wait_until(lambda: _failed_imports(protocol, project / "suite.robot") == 1, "the import still fails")
+
+
 def test_a_check_of_an_unchanged_workspace_loads_no_library(tmp_path: Path, mocker: MockerFixture) -> None:
     project = write_project(
         tmp_path,

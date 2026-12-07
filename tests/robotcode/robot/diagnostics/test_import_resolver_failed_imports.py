@@ -104,7 +104,9 @@ def test_a_created_file_invalidates_only_a_namespace_with_failed_imports(mocker:
     namespace.invalidated.assert_not_called()
 
     namespace._failed_imports = [
-        FailedImport(_import(ResourceImport, tmp_path / "suite.robot", "created.robot"), str(tmp_path), {}, None)
+        FailedImport(
+            _import(ResourceImport, tmp_path / "suite.robot", "created.robot"), str(tmp_path), "created.robot", None
+        )
     ]
 
     Namespace._on_imports_changed(namespace, None, "file:///created.robot")
