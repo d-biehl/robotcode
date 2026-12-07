@@ -13,6 +13,7 @@ import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.PsiTestUtil
+import com.intellij.testFramework.StartupActivityTestUtil
 import com.jetbrains.python.sdk.PythonSdkType
 import com.redhat.devtools.lsp4ij.ServerStatus
 import dev.robotcode.robotcode4ij.EnvironmentResult
@@ -91,13 +92,23 @@ class RobotCodeLanguageServerManagerModulesTest : HeavyPlatformTestCase() {
         return sdk
     }
 
-    // a module with its own SDK and the folder [name] as content root, holding [files]
+    // A module with its own SDK and the folder [name] as content root, holding [files]. RobotCode takes it in in the
+    // background: the startup activity starts RobotCode once the indexes find the Robot Framework files, and the
+    // watcher of the workspace model follows the module. Both may check its interpreter, whose result would replace a
+    // state that a test sets, so the module is taken in here and those checks end first.
     private fun module(name: String, sdk: Sdk, vararg files: String): Module {
         val folder = File(createTempDirectory(), name).apply { mkdirs() }
         files.forEach { File(folder, it).apply { parentFile.mkdirs() }.writeText("*** Test Cases ***\nFirst\n") }
         val module = createModule(name)
         ModuleRootModificationUtil.setModuleSdk(module, sdk)
         PsiTestUtil.addContentRoot(module, LocalFileSystem.getInstance().refreshAndFindFileByIoFile(folder)!!)
+        environment.workspaceChanged(emptyList())
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        StartupActivityTestUtil.waitForProjectActivitiesToComplete(project)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "the check of the interpreter of $name did not end",
+            { environment.checks.running(environment.interpreterOf(module)) == null }, 10
+        )
         return module
     }
 

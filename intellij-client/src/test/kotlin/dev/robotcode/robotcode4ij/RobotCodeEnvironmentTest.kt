@@ -259,11 +259,16 @@ class RobotCodeEnvironmentTest : BasePlatformTestCase() {
         environment.watchWorkspaceModel()
         environment.markRobotProject()
         ModuleRootModificationUtil.setSdkInherited(module)
-        val sdk = registeredPythonSdk("Python C", missingPython("c"))
+        val sdk = pythonSdk("Python C", missingPython("c"))
+        val interpreter = pythonInterpreterOf(sdk)
+        // the registration's SDK change, reported on another thread, would otherwise check it a second time
+        environment.checks.setState(interpreter, tooOld)
+        WriteAction.run<Throwable> { ProjectJdkTable.getInstance().addJdk(sdk, testRootDisposable) }
+        waitForChecks(interpreter, 1)
 
         WriteAction.run<Throwable> { ProjectRootManager.getInstance(project).projectSdk = sdk }
 
-        waitForChecks(pythonInterpreterOf(sdk), 1)
+        waitForChecks(interpreter, 2)
     }
 
     // Changing the roots of a Python SDK starts PyCharm's language level pusher, which fails in light tests. A new version

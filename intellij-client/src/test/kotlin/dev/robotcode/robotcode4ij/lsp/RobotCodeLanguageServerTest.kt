@@ -46,6 +46,9 @@ class RobotCodeLanguageServerTest : BasePlatformTestCase() {
 
     // LSP4IJ asks on the EDT, for example when a Robot file is opened.
     fun testAFileIsServedByTheStateOfItsModuleWithoutWaiting() {
+        // Opening a Robot Framework file checks the module's interpreter, whose result would replace a state set
+        // meanwhile; with a state known, opening checks nothing.
+        setProjectState(EnvironmentState.Checking)
         val file = robotFile()
         val states = listOf(
             EnvironmentState.Checking to false,
