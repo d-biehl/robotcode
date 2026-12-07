@@ -92,6 +92,28 @@ class RobotCodeLexer : LexerBase() {
                 "string.unquoted.argument.robotframework" to ARGUMENT,
                 
                 "keyword.operator.continue.robotframework" to CONTINUATION,
+
+                // finer scopes of the TextMate grammar, highlighted as the scopes they refine
+                "comment.line.configuration.robotframework" to COMMENT_LINE,
+                "punctuation.definition.setting.begin.robotframework" to SETTING,
+                "punctuation.definition.setting.end.robotframework" to SETTING,
+                "keyword.control.flow.return.robotframework" to CONTROL_FLOW,
+                "keyword.control.flow.loop.robotframework" to CONTROL_FLOW,
+                "keyword.modifier.bdd-prefix.robotframework" to KEYWORD_CALL,
+                "constant.language.robotframework" to VARIABLE,
+                "constant.numeric.robotframework" to VARIABLE,
+                "support.type.robotframework" to VARIABLE,
+                "punctuation.separator.type.robotframework" to VARIABLE,
+                "punctuation.separator.pattern.robotframework" to OPERATOR,
+                "string.regexp.pattern.robotframework" to ARGUMENT,
+                "keyword.operator.default.robotframework" to OPERATOR,
+                "keyword.operator.assignment.option.robotframework" to OPERATOR,
+                "entity.other.attribute-name.option.robotframework" to ARGUMENT,
+                "entity.other.namespace.robotframework" to ARGUMENT,
+                "entity.name.label.metadata.robotframework" to ARGUMENT,
+                "string.unquoted.argument.tag.robotframework" to ARGUMENT,
+                "string.unquoted.argument.item.robotframework" to ARGUMENT,
+                "string.unquoted.argument.default.robotframework" to ARGUMENT,
             )
         }
 
