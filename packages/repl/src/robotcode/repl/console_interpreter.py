@@ -50,7 +50,7 @@ from robotcode.robot.diagnostics.library_doc import (
 from robotcode.robot.utils import RF_VERSION, get_robot_version_str
 from robotcode.robot.utils.markdown_docs import LinkResolver, anchor_link_resolver, normalize_markdown_doc
 from robotcode.robot.utils.markdownformatter import MarkDownFormatter
-from robotcode.robot.utils.variables import is_variable
+from robotcode.robot.utils.variables import VariableScope, is_variable
 
 from .__version__ import __version__
 from ._debug.types import Breakpoint, ResumeAction, StackFrame, StopEvent, StopReason
@@ -76,6 +76,10 @@ _COMMAND_RE = re.compile(r"^\s*\.(\w+)(?:\s+(.*))?$")
 
 # A `.break` location of the form `path:line` (vs a bare keyword name).
 _LINE_BREAK_RE = re.compile(r"^(?P<path>.+):(?P<line>\d+)$")
+
+# The options of `.set` and the scopes they set a variable in.
+_SET_SCOPES = {"--test": VariableScope.TEST, "--suite": VariableScope.SUITE, "--global": VariableScope.GLOBAL}
+_SET_USAGE = "usage: .set [--test | --suite | --global] ${name} <value>"
 
 # `.catch` shorthands → exception-breakpoint filter ids.
 _CATCH_SHORTHANDS = {
@@ -1832,32 +1836,55 @@ class ConsoleInterpreter(BaseInterpreter):
 
     @dot_command("set", group="Debugger")
     def _set(self, arg: str) -> None:
-        """Change an existing scalar variable in the selected frame: `.set ${x} <value>`.
+        """Change an existing variable: `.set [--test | --suite | --global] ${x} <value>`.
 
-        Only variables that already exist can be changed; create a new one with
-        `${x}=    Set Variable    ...` at the prompt. The value is
-        variable-substituted and stored as a string: `.set ${name} hello` sets
-        `hello`, and `.set ${count} 7` sets the string `7`. For other types,
-        assign at the prompt, e.g. `${items}=    Evaluate    [1, 2]`. Only whole
-        scalar variables (`${...}`) are supported, not list/dict variables
-        (`@{...}`/`&{...}`) or item access (`${x}[0]`). The value lands in the
-        selected frame's local scope.
+        Without an option, the variable changes in the selected frame's own
+        variables. With an option, it changes as `Set Test Variable`,
+        `Set Suite Variable` or `Set Global Variable` would change it, so the
+        keywords and tests that follow see the new value, but no keyword runs:
+        nothing is logged and the test's status stays as it is.
+
+        The value is read as Robot Framework reads an argument of
+        `Set Variable`: a value that is one variable keeps its type, anything
+        else is a string with the variables replaced. A list variable `@{x}`
+        takes a list and a dictionary variable `&{x}` a dictionary. Only
+        variables that exist in the target scope can be changed; create one
+        with `${x}=    Set Variable    ...` at the prompt. Items (`${x}[0]`)
+        can't be set.
+
+        Usage:
+          .set ${name} <value>             in the selected frame
+          .set --test ${name} <value>      in the test
+          .set --suite ${name} <value>     in the suite
+          .set --global ${name} <value>    everywhere
+
+        Examples:
+          .set ${name} hello               the string hello
+          .set ${count} ${7}               the number 7
+          .set ${copy} ${items}            the list in ${items}
+          .set @{items} ${{['a', 'b']}}    a list of two items
+          .set --suite ${URL} http://localhost:8080
         """
         if not self._require_stop():
             return
         parts = arg.split(None, 1)
+        scope = VariableScope.LOCAL
+        if parts and parts[0].startswith("--"):
+            option = _SET_SCOPES.get(parts[0])
+            if option is None:
+                self._dot_command_failed(f"unknown option: {parts[0]}; {_SET_USAGE}")
+                return
+            scope = option
+            parts = parts[1].split(None, 1) if len(parts) > 1 else []
         if len(parts) < 2:
-            self._dot_command_failed("usage: .set ${name} <value>")
+            self._dot_command_failed(_SET_USAGE)
             return
-        name, value = parts[0], parts[1]
-        if not (name.startswith("${") and name.endswith("}")) or "[" in name:
-            self._dot_command_failed(f"! .set only supports whole scalar variables (${{...}}), not {name}")
-            return
+        name, value = parts
         try:
             new_repr = self._controller.set_variable(  # type: ignore[union-attr]
-                self._selected_frame(), name, value, evaluate=False
+                self._selected_frame(), name, value, scope
             )
-        except Exception as e:  # surface NameError / unknown-variable to the prompt
+        except Exception as e:  # an unknown variable, a wrong value or a frame that is gone
             self._dot_command_failed(f"! {e}")
             return
         self._echo(f"{name} = {new_repr}")

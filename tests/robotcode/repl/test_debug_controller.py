@@ -26,6 +26,7 @@ from robotcode.repl._debug.types import (
 )
 from robotcode.repl.base_interpreter import ExecutionObserver
 from robotcode.robot.utils import RF_VERSION
+from robotcode.robot.utils.variables import VariableScope
 
 if TYPE_CHECKING:
     from robot import result, running
@@ -611,15 +612,16 @@ def test_set_variable_changes_the_value_in_scope() -> None:
     result: Dict[str, Any] = {}
 
     def mutate(controller: DebugController, frame: "StackFrame") -> None:
-        result["returned"] = controller.set_variable(frame, "${sum}", "99")
+        result["returned"] = controller.set_variable(frame, "${sum}", "99", VariableScope.LOCAL)
         result["after"] = _scopes_of(controller, frame)
         with pytest.raises(NameError):
-            controller.set_variable(frame, "${nope}", "1")
+            controller.set_variable(frame, "${nope}", "1", VariableScope.LOCAL)
 
     _break_in_add_numbers(mutate)
 
-    assert result["returned"] == "99"
-    assert result["after"]["Local"]["${sum}"] == "99"
+    # read as an argument of `Set Variable`: a string
+    assert result["returned"] == "'99'"
+    assert result["after"]["Local"]["${sum}"] == "'99'"
 
 
 # ---------------------------------------------------------------------------

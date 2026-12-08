@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import IO, Any, AnyStr, Callable, List, Optional, Tuple, Union, cast
 
 import pytest
+from robot.api import ExecutionResult, get_model
 from robot.api import TestSuite as _RobotSuite
-from robot.api import get_model
 from robot.output import LOGGER
 
 from robotcode.plugin import Application
@@ -120,11 +120,13 @@ def _run_debug(
     keyword_breakpoints: Optional[List[str]] = None,
     exception_filters: Optional[List[str]] = None,
     prepare: Optional[Callable[[ConsoleInterpreter], None]] = None,
+    output: Optional[Path] = None,
 ) -> List[str]:
     """Run `suite_text` with the console debugger attached; return echoed lines.
 
     `prepare`, if given, is called with the interpreter before the run — used to
-    capture `show_doc` or otherwise tweak the front-end.
+    capture `show_doc` or otherwise tweak the front-end. `output`, if given, is
+    where the run writes its `output.xml`.
     """
     app = _CaptureApp()
     interpreter = ConsoleInterpreter(app=app)
@@ -154,7 +156,14 @@ def _run_debug(
                 model = get_model(src)
             model.source = _SOURCE
             suite = _RobotSuite.from_model(model)
-            suite.run(output=None, log=None, report=None, console="none", stdout=io.StringIO(), stderr=io.StringIO())
+            suite.run(
+                output=str(output) if output is not None else None,
+                log=None,
+                report=None,
+                console="none",
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+            )
     finally:
         interpreter.unregister_observer(controller)
         LOGGER.unregister_logger(interpreter._logger)
@@ -519,6 +528,192 @@ def test_set_changes_variable() -> None:
     )
     # .set stores the literal (substituted) string — like `Set Variable`
     assert "${a} = 'world'" in messages
+
+
+def _set_at_stop(tmp_path: Path, suite_text: str, *lines: str) -> Tuple[List[str], Any]:
+    """Run `suite_text`, enter `lines` where it stops at `No Operation`, and continue; return the echoed lines and the
+    result of the run as its `output.xml` has it."""
+    output = tmp_path / "output.xml"
+    messages = _run_debug(suite_text, [*lines, ".continue"], keyword_breakpoints=["No Operation"], output=output)
+    return messages, ExecutionResult(str(output))
+
+
+def _failures(result: Any) -> List[str]:
+    return [f"{test.name}: {test.message}" for test in result.suite.tests if not test.passed]
+
+
+def _keyword_names(item: Any) -> List[str]:
+    """The names of the keywords below `item`, without their library."""
+    names: List[str] = []
+    for child in getattr(item, "body", ()):
+        if child.type in ("KEYWORD", "SETUP", "TEARDOWN"):
+            names.append(child.name.split(".")[-1])
+        names.extend(_keyword_names(child))
+    return names
+
+
+SET_SCOPES_SUITE = """\
+*** Settings ***
+Suite Setup    Set Global Variable    ${GLOBAL_VAR}    global
+
+*** Variables ***
+${SUITE_VAR}    suite
+
+*** Test Cases ***
+First
+    Outer
+    Should Be Equal    ${SUITE_VAR}    ${EXPECTED_SUITE_VAR}
+
+Second
+    Should Be Equal    ${GLOBAL_VAR}    ${EXPECTED_GLOBAL_VAR}
+
+*** Keywords ***
+Outer
+    ${x}=    Set Variable    outer
+    Inner
+    Should Be Equal    ${x}    ${EXPECTED_OUTER_X}
+
+Inner
+    ${x}=    Set Variable    inner
+    No Operation
+    Should Be Equal    ${x}    inner
+    Should Be Equal    ${SUITE_VAR}    ${EXPECTED_SUITE_VAR}
+"""
+
+
+def _set_scopes_suite(suite_var: str = "suite", global_var: str = "global", outer_x: str = "outer") -> str:
+    return (
+        SET_SCOPES_SUITE.replace("${EXPECTED_SUITE_VAR}", suite_var)
+        .replace("${EXPECTED_GLOBAL_VAR}", global_var)
+        .replace("${EXPECTED_OUTER_X}", outer_x)
+    )
+
+
+def test_set_changes_a_variable_of_the_selected_frame_only(tmp_path: Path) -> None:
+    messages, result = _set_at_stop(tmp_path, _set_scopes_suite(outer_x="changed"), ".up", ".up", ".set ${x} changed")
+    assert "${x} = 'changed'" in messages
+    assert _failures(result) == []
+
+
+def test_set_suite_changes_the_variable_without_running_a_keyword(tmp_path: Path) -> None:
+    messages, result = _set_at_stop(
+        tmp_path, _set_scopes_suite(suite_var="changed"), ".set --suite ${SUITE_VAR} changed"
+    )
+    assert "${SUITE_VAR} = 'changed'" in messages
+    assert _failures(result) == []
+    assert _keyword_names(result.suite.tests[0]) == [
+        "Outer",
+        "Set Variable",
+        "Inner",
+        "Set Variable",
+        "No Operation",
+        "Should Be Equal",
+        "Should Be Equal",
+        "Should Be Equal",
+        "Should Be Equal",
+    ]
+
+
+def test_set_global_changes_the_variable_for_the_next_test(tmp_path: Path) -> None:
+    messages, result = _set_at_stop(
+        tmp_path, _set_scopes_suite(global_var="changed"), ".set --global ${GLOBAL_VAR} changed"
+    )
+    assert "${GLOBAL_VAR} = 'changed'" in messages
+    assert _failures(result) == []
+
+
+def test_set_test_outside_a_test(tmp_path: Path) -> None:
+    suite = """\
+*** Settings ***
+Suite Setup    Paused
+
+*** Variables ***
+${x}    suite
+
+*** Test Cases ***
+T
+    Should Be Equal    ${x}    suite
+
+*** Keywords ***
+Paused
+    No Operation
+"""
+    messages, result = _set_at_stop(tmp_path, suite, ".set --test ${x} 1")
+    assert "! No test is running." in messages
+    assert _failures(result) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (".set --suite ${nope} 1", "! Variable '${nope}' not found in the Suite scope."),
+        (".set ${nope} 1", "! Variable '${nope}' not found in the Local scope."),
+        (
+            ".set --other ${x} 1",
+            "unknown option: --other; usage: .set [--test | --suite | --global] ${name} <value>",
+        ),
+        (".set ${x}", "usage: .set [--test | --suite | --global] ${name} <value>"),
+        (".set --suite ${x}", "usage: .set [--test | --suite | --global] ${name} <value>"),
+    ],
+)
+def test_set_reports_what_it_cannot_set(tmp_path: Path, line: str, message: str) -> None:
+    messages, result = _set_at_stop(tmp_path, _set_scopes_suite(), line)
+    assert message in messages
+    assert _failures(result) == []
+
+
+SET_VALUES_SUITE = """\
+*** Test Cases ***
+T
+    Paused
+
+*** Keywords ***
+Paused
+    ${x}=    Set Variable    before
+    @{list}=    Create List    a    b
+    @{items}=    Create List    z
+    No Operation
+    Should Be Equal    ${x}    ${EXPECTED_X}
+    Should Be Equal    ${items}    ${EXPECTED_ITEMS}
+"""
+
+
+@pytest.mark.parametrize(
+    ("line", "echo", "expected_x", "expected_items"),
+    [
+        (".set ${x} hello", "${x} = 'hello'", "hello", "${{['z']}}"),
+        (".set ${x} 7", "${x} = '7'", "7", "${{['z']}}"),
+        (".set ${x} ${7}", "${x} = 7", "${7}", "${{['z']}}"),
+        (".set ${x} ${list}", "${x} = ['a', 'b']", "${list}", "${{['z']}}"),
+        (".set ${x} ${list}[1]: ${list}[0]", "${x} = 'b: a'", "b: a", "${{['z']}}"),
+        (".set @{items} ${{['a', 'b']}}", "@{items} = ['a', 'b']", "before", "${{['a', 'b']}}"),
+        (".set @{items} ${list}", "@{items} = ['a', 'b']", "before", "${{['a', 'b']}}"),
+    ],
+)
+def test_set_reads_the_value_as_an_argument(
+    tmp_path: Path, line: str, echo: str, expected_x: str, expected_items: str
+) -> None:
+    suite = SET_VALUES_SUITE.replace("${EXPECTED_X}", expected_x).replace("${EXPECTED_ITEMS}", expected_items)
+    messages, result = _set_at_stop(tmp_path, suite, line)
+    assert echo in messages
+    assert _failures(result) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (".set @{items} hello", "! "),
+        (
+            ".set ${list}[0] changed",
+            "! Only whole variables (${name}, @{name}, &{name}) can be set, not '${list}[0]'.",
+        ),
+    ],
+)
+def test_set_leaves_the_variable_when_it_cannot_set_it(tmp_path: Path, line: str, message: str) -> None:
+    suite = SET_VALUES_SUITE.replace("${EXPECTED_X}", "before").replace("${EXPECTED_ITEMS}", "${{['z']}}")
+    messages, result = _set_at_stop(tmp_path, suite, line)
+    assert any(m.startswith(message) for m in messages), messages
+    assert _failures(result) == []
 
 
 def test_break_added_at_runtime_triggers() -> None:

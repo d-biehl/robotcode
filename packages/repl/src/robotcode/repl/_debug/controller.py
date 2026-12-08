@@ -9,7 +9,6 @@ Registered as an execution observer via ``BaseInterpreter.register_observer``.
 """
 
 import contextlib
-import re
 import reprlib
 import weakref
 from functools import lru_cache
@@ -22,7 +21,13 @@ from robot.variables import evaluate_expression
 
 from robotcode.core.utils.path import normalized_path
 from robotcode.robot.utils import RF_VERSION
-from robotcode.robot.utils.variables import is_variable
+from robotcode.robot.utils.variables import (
+    VariableScope,
+    is_variable,
+    is_whole_variable,
+    set_local_variable,
+    set_scope_variable,
+)
 
 from ..base_interpreter import result_definition_names, result_qualified_name
 from .types import (
@@ -89,9 +94,6 @@ _BREAKPOINT_MARKER = "robotcode.repl.Repl.Breakpoint"
 
 # Sentinel "stop at any depth" marker for step-in.
 _ANY_DEPTH = 1 << 30
-
-# Matches the decorated name of a variable to set (`${x}`, `@{x}`, `&{x}`, optional `[item]`).
-_IS_VARIABLE_RE = re.compile(r"^[$@&]\{[^{}]*\}(\[[^\]]*\])?$")
 
 # Keeps value reprs in the variable view bounded, so a giant list/dict/string
 # can't flood a stop block.
@@ -364,25 +366,26 @@ class DebugController:
             scopes.append(Scope("Global", self._diff(global_dict, {}, visible=local_dict)))
         return scopes
 
-    def set_variable(self, frame: StackFrame, name: str, value: str, *, evaluate: bool = True) -> str:
-        """Set `name` (e.g. ``${x}``) in `frame`'s scope; return the new repr.
+    def set_variable(self, frame: StackFrame, name: str, value: str, scope: VariableScope) -> str:
+        """Set the existing variable `name` (e.g. ``${x}``) in `frame`'s own variables, or in the Test, Suite or
+        Global `scope` as ``Set Test Variable`` and its siblings do; return the new repr.
 
-        `value` is always variable-substituted. With ``evaluate=True`` (the
-        default, matching the DAP debugger) it is then evaluated as a Robot
-        expression so ``${y} + 1`` computes; with ``evaluate=False`` the
-        substituted string is stored literally (the CLI ``.set`` behaviour,
-        like ``Set Variable``). Raises ``NameError`` if the variable is unknown.
+        `value` is read as Robot Framework reads an argument of ``Set Variable``: one variable keeps its value and
+        type, anything else becomes a string with the variables of `frame` replaced. Raises ``NameError`` if the
+        variable doesn't exist in the target scope.
         """
-        store = self._frame_store(frame)
-        # The store is keyed by bare base name; `${x}` and `${x}[0]` both check
-        # `x` (item assignment isn't supported and fails at the store below).
-        key = name.split("}", 1)[0][2:] if _IS_VARIABLE_RE.match(name) else name
-        if key not in store:
-            raise NameError(f"Variable '{name}' not found.")
+        if not is_whole_variable(name):
+            raise ValueError(f"Only whole variables (${{name}}, @{{name}}, &{{name}}) can be set, not '{name}'.")
+        store = self._deref(frame.variables)
+        context = self._deref(frame.context)
+        if store is None or context is None:
+            raise RuntimeError("Frame is no longer available.")
 
-        substituted = store.replace_string(value)
-        new_value = _evaluate_value(substituted, store) if evaluate else substituted
-        store[name] = new_value
+        new_value = store.replace_scalar(value)
+        if scope == VariableScope.LOCAL:
+            set_local_variable(store, name, new_value)
+        else:
+            set_scope_variable(context.variables, scope, name, new_value)
         return _repr.repr(new_value)
 
     def evaluate_expression(self, frame: StackFrame, expression: str) -> Any:
