@@ -214,18 +214,28 @@ A list variable SHALL expand into its length and its items, shown in pages of 10
 - **WHEN** the run is paused after `@{items}=    Create List    a    b    c`, the user adds `@{items}` as a watch and expands it
 - **THEN** the items `a`, `b` and `c` are shown with their indexes
 
-### Requirement: Set Value for variables of the paused keyword or test
+### Requirement: Set Value for the variables of every frame and scope
 
-While a run is paused, Set Value SHALL be offered for the variables of the Local scope of the innermost frame. Set Value SHALL NOT be offered for variables of outer frames, for the Test, Suite and Global groups, or for items of lists and dictionaries.
+While a run is paused, Set Value SHALL be offered for the variables of the Local scope of every frame and for the variables of the Test, Suite and Global groups, and the change SHALL apply to the scope the variable is shown under. Set Value SHALL NOT be offered for items of lists and dictionaries.
 
-#### Scenario: Not offered for suite variables
+#### Scenario: Suite variable
 
-- **WHEN** the user opens the context menu of a variable in the Suite group
+- **WHEN** the run is paused in a keyword and the user sets a variable in the Suite group to `'changed'`
+- **THEN** the Suite group shows `'changed'`, and the rest of the run uses `'changed'`
+
+#### Scenario: Local variable of an outer frame
+
+- **WHEN** the run is paused in a keyword, the user selects the frame of its caller and sets a variable of that frame's Local scope to `'changed'`
+- **THEN** the variable changes in that frame, and the paused keyword's own variables stay unchanged
+
+#### Scenario: Not offered for list items
+
+- **WHEN** the user expands a list variable and opens the context menu of one of its items
 - **THEN** Set Value is not available
 
 ### Requirement: Set Value evaluates the new value
 
-A value entered with Set Value SHALL be evaluated as the debugger evaluates it: as a Python expression in which Robot Framework variables are replaced. After a successful change, the Variables view and the rest of the run SHALL use the new value. A value the debugger rejects SHALL show the debugger's error message and leave the variable unchanged.
+A value entered with Set Value SHALL be evaluated as the debugger evaluates it: a value that is exactly one variable gives that variable's value, and any other value is a Python expression in which Robot Framework variables are replaced. After a successful change, the Variables view and the rest of the run SHALL use the new value. A value the debugger rejects SHALL show the debugger's error message and leave the variable unchanged.
 
 #### Scenario: Change a variable
 
