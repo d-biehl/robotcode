@@ -4,7 +4,7 @@ import { DebugManager } from "./debugmanager";
 import * as fs from "fs";
 import * as path from "path";
 
-import { ClientState, LanguageClientsManager, toVsCodeRange } from "./languageclientsmanger";
+import { ClientState, LanguageClientsManager, hasExtension, toVsCodeRange } from "./languageclientsmanger";
 import {
   filterAsync,
   Mutex,
@@ -818,7 +818,7 @@ export class TestControllerManager {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     if (folder === undefined || !this.isTestExplorerFolder(folder)) return;
 
-    const isRobotFile = this.hasRobotFileExtension(uri.path);
+    const isRobotFile = this.hasRobotFileExtension(folder, uri.path);
     const action = fileEventAction({
       kind,
       isSuiteFile: this.itemIndex.suiteOf(uri.toString()) !== undefined,
@@ -1068,12 +1068,14 @@ export class TestControllerManager {
     return result;
   }
 
-  // The text of the folder's open Robot Framework documents, for the stdin of the discover command.
+  // The text of the folder's open Robot Framework documents and Markdown suites, for the stdin of the discover command.
   private openDocumentsOf(folder: vscode.WorkspaceFolder): { [key: string]: string } {
     const documents: { [key: string]: string } = {};
     for (const document of vscode.workspace.textDocuments) {
       if (
-        this.languageClientsManager.supportedLanguages.includes(document.languageId) &&
+        (this.languageClientsManager.supportedLanguages.includes(document.languageId) ||
+          (document.uri.scheme === "file" &&
+            this.languageClientsManager.hasServedFormatExtension(folder, document.uri.path))) &&
         vscode.workspace.getWorkspaceFolder(document.uri) === folder
       ) {
         documents[document.uri.toString()] = document.getText();
@@ -1189,9 +1191,12 @@ export class TestControllerManager {
     return result;
   }
 
-  private hasRobotFileExtension(name: string): boolean {
-    const lowerName = name.toLowerCase();
-    return this.languageClientsManager.fileExtensions.some((ext) => lowerName.endsWith(`.${ext}`));
+  // Also the files of the formats that the folder's language server serves, such as Markdown suites.
+  private hasRobotFileExtension(folder: vscode.WorkspaceFolder, name: string): boolean {
+    return (
+      hasExtension(name, this.languageClientsManager.fileExtensions) ||
+      this.languageClientsManager.hasServedFormatExtension(folder, name)
+    );
   }
 
   // Whether a deleted path is the source of a suite in the folder's discovery result, or lies above one.
@@ -1271,7 +1276,7 @@ export class TestControllerManager {
         const entryPath = path.join(dir, entry.name);
         if (entry.isDirectory()) {
           if (!isExcluded(entryPath, true) && (await walk(entryPath))) return true;
-        } else if (this.hasRobotFileExtension(entry.name) && !isExcluded(entryPath, false)) {
+        } else if (this.hasRobotFileExtension(folder, entry.name) && !isExcluded(entryPath, false)) {
           return true;
         }
       }

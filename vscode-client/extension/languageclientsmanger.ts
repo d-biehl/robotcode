@@ -82,6 +82,9 @@ const ROBOT_REQUIREMENT = new RegExp(String.raw`^\s*${ROBOT_PACKAGE}\s*(?:\[[^\]
 // folders, and also folders of other tools that can be large
 const ROBOT_FILES_SKIPPED_FOLDERS = ["CVS", "node_modules", "target", "build", "dist", "venv"];
 const ROBOT_FILES_SEARCH_EXCLUDE = `{**/.*,**/_*,${ROBOT_FILES_SKIPPED_FOLDERS.map((name) => `**/${name}`).join(",")}}`;
+// the extension of Markdown suites in Robot Framework's default list; the project detection, which runs without Python,
+// counts these files
+const MARKDOWN_SUITE_EXTENSION = "robot.md";
 // A checkout or an install creates files in bursts; the detection runs once they settle.
 const ROBOT_PROJECT_DETECTION_DEBOUNCE = 1000;
 
@@ -116,11 +119,23 @@ export function documentFormatSelectors(
   folderPath: string,
   formats: DocumentFormat[],
 ): { scheme: string; pattern: string }[] {
+  return servedFormatExtensions(formats).map((extension) => ({
+    scheme: "file",
+    pattern: `${folderPath}/**/*.${extension}`,
+  }));
+}
+
+/** The extensions of the served formats, such as `robot.md`. */
+export function servedFormatExtensions(formats: DocumentFormat[]): string[] {
   return formats
     .filter((format) => SERVED_DOCUMENT_FORMATS.includes(format.name))
-    .flatMap((format) =>
-      format.extensions.map((extension) => ({ scheme: "file", pattern: `${folderPath}/**/*.${extension}` })),
-    );
+    .flatMap((format) => format.extensions);
+}
+
+/** Whether the file name ends with `.<extension>` for one of the extensions, in any letter case. */
+export function hasExtension(name: string, extensions: string[]): boolean {
+  const lowerName = name.toLowerCase();
+  return extensions.some((extension) => lowerName.endsWith(`.${extension.toLowerCase()}`));
 }
 
 /**
@@ -149,10 +164,19 @@ export async function isRobotProject(
   const requirements = names.has("requirements.txt") ? await read("requirements.txt") : "";
   if (ROBOT_REQUIREMENT.test(requirements)) return true;
 
+  return containsFiles(folder, fileExtensions, token);
+}
+
+// Whether the folder has a file with one of the extensions outside the folders that the search skips.
+async function containsFiles(
+  folder: vscode.WorkspaceFolder,
+  extensions: string[],
+  token?: vscode.CancellationToken,
+): Promise<boolean> {
   if (token?.isCancellationRequested) return false;
   try {
     const files = await vscode.workspace.findFiles(
-      new vscode.RelativePattern(folder, `**/*.{${fileExtensions.join(",")}}`),
+      new vscode.RelativePattern(folder, `**/*.{${extensions.join(",")}}`),
       new vscode.RelativePattern(folder, ROBOT_FILES_SEARCH_EXCLUDE),
       1,
       token,
@@ -162,6 +186,21 @@ export async function isRobotProject(
     if (token?.isCancellationRequested) return false;
     throw error;
   }
+}
+
+/**
+ * How a workspace folder is a Robot Framework project: as `isRobotProject` decides, only through its Markdown suites
+ * (`.robot.md` files, the Markdown extension of Robot Framework's default list), or not at all.
+ */
+export type RobotProjectKind = "project" | "markdownSuites" | "none";
+
+export async function robotProjectKind(
+  folder: vscode.WorkspaceFolder,
+  fileExtensions: string[],
+  token?: vscode.CancellationToken,
+): Promise<RobotProjectKind> {
+  if (await isRobotProject(folder, fileExtensions, token)) return "project";
+  return (await containsFiles(folder, [MARKDOWN_SUITE_EXTENSION], token)) ? "markdownSuites" : "none";
 }
 
 export function toVsCodeRange(range: Range): vscode.Range {
@@ -269,6 +308,8 @@ export interface RobotEnvironmentState {
   readonly sysPrefix?: string;
   /** The Robot Framework version the check found. */
   readonly robotVersion?: string;
+  /** Whether that Robot Framework reads Markdown suites. */
+  readonly readsMarkdownSuites?: boolean;
   /** A virtual environment in the folder that is known to the Python extension but not selected. */
   readonly venvCandidate?: string;
 }
@@ -368,6 +409,9 @@ export class LanguageClientsManager {
   public readonly outputChannels: Map<string, vscode.LogOutputChannel> = new Map();
 
   private readonly markdownSelectors = new Map<string, vscode.DocumentFilter[]>();
+  // The extensions of the served formats per folder, from the start of its client on: the Test Explorer discovers the
+  // folder while the client starts.
+  private readonly servedExtensions = new Map<string, string[]>();
 
   private _disposables: vscode.Disposable;
 
@@ -398,6 +442,9 @@ export class LanguageClientsManager {
   // Whether each folder is a Robot Framework project, by its last detection, the running detections, the folders to
   // detect once more when theirs ends, and the detections waiting for file events to settle.
   private readonly _robotProjects = new Map<string, boolean>();
+  // How each folder was a project at its last detection; one only through its Markdown suites is detected again when
+  // its environment changes.
+  private readonly _robotProjectKinds = new Map<string, RobotProjectKind>();
   private readonly _robotProjectDetections = new Map<
     string,
     { run: Promise<void>; cancellation: vscode.CancellationTokenSource }
@@ -602,12 +649,18 @@ export class LanguageClientsManager {
     void vscode.commands.executeCommand("setContext", CONTEXT_MARKDOWN_SUITES, served);
   }
 
+  /** Whether the file name has an extension of the formats that the language server of the folder serves. */
+  public hasServedFormatExtension(folder: vscode.WorkspaceFolder, name: string): boolean {
+    return hasExtension(name, this.servedExtensions.get(folder.uri.toString()) ?? []);
+  }
+
   public async stopAllClients(): Promise<boolean> {
     const promises: Promise<void>[] = [];
 
     const clients = [...this.clients.values()];
     this.clients.clear();
     this.markdownSelectors.clear();
+    this.servedExtensions.clear();
     this.updateMarkdownSuitesContext();
 
     for (const client of clients) {
@@ -778,7 +831,15 @@ export class LanguageClientsManager {
       } else {
         const robot = await this.pythonManager.checkRobotVersion(executable);
         if (robot.kind === "ok") {
-          result = { state: "usable", environment, executable, version, sysPrefix, robotVersion: robot.version };
+          result = {
+            state: "usable",
+            environment,
+            executable,
+            version,
+            sysPrefix,
+            robotVersion: robot.version,
+            readsMarkdownSuites: robot.markdown,
+          };
         } else if (robot.kind === "failed") {
           result = { state: "unusable", problem: "interpreterMissing", environment, executable, version, sysPrefix };
         } else {
@@ -853,6 +914,7 @@ export class LanguageClientsManager {
     this._robotProjectDetections.delete(key);
     this._robotProjectDetectionsAgain.delete(key);
     this._robotProjects.delete(key);
+    this._robotProjectKinds.delete(key);
     this._takenUpFolders.delete(key);
   }
 
@@ -963,14 +1025,18 @@ export class LanguageClientsManager {
   private scheduleEnvironmentReconsider(folder: vscode.WorkspaceFolder | undefined): void {
     for (const f of folder !== undefined ? [folder] : (vscode.workspace.workspaceFolders ?? [])) {
       const key = f.uri.toString();
-      if (!this._environmentStates.has(key) || !this._takenUpFolders.has(key) || this.isDisabledForFolder(f)) continue;
+      if (this.isDisabledForFolder(f)) continue;
+      // a folder of Markdown suites whose Robot Framework reads none is no project; another environment may read them
+      const markdownSuitesOnly =
+        this._robotProjectKinds.get(key) === "markdownSuites" && !this._takenUpFolders.has(key);
+      if (!markdownSuitesOnly && (!this._environmentStates.has(key) || !this._takenUpFolders.has(key))) continue;
 
       clearTimeout(this._environmentReconsiderTimers.get(key));
       this._environmentReconsiderTimers.set(
         key,
         setTimeout(() => {
           this._environmentReconsiderTimers.delete(key);
-          this.reconsiderFolder(f).catch((error) =>
+          (markdownSuitesOnly ? this.detectRobotProject(f) : this.reconsiderFolder(f)).catch((error) =>
             this.logger.error(`looking at the environment of '${f.name}' again failed: ${error}`),
           );
         }, ENVIRONMENT_EVENT_DEBOUNCE),
@@ -1361,10 +1427,9 @@ export class LanguageClientsManager {
 
       let closeHandlerAction = CloseAction.DoNotRestart;
 
-      const formatSelectors = documentFormatSelectors(
-        workspaceFolder.uri.fsPath,
-        await this.getDocumentFormats(workspaceFolder),
-      );
+      const formats = await this.getDocumentFormats(workspaceFolder);
+      const formatSelectors = documentFormatSelectors(workspaceFolder.uri.fsPath, formats);
+      this.servedExtensions.set(workspaceFolder.uri.toString(), servedFormatExtensions(formats));
 
       const clientOptions: LanguageClientOptions = {
         documentSelector: [
@@ -1538,6 +1603,7 @@ export class LanguageClientsManager {
         return result;
       }
 
+      this.servedExtensions.delete(workspaceFolder.uri.toString());
       return undefined;
     });
   }
@@ -1560,6 +1626,7 @@ export class LanguageClientsManager {
         const client = this.clients.get(workspaceFolder.uri.toString());
         this.clients.delete(workspaceFolder.uri.toString());
         this.setMarkdownSelectors(workspaceFolder.uri.toString(), []);
+        this.servedExtensions.delete(workspaceFolder.uri.toString());
 
         if (client) {
           await client.dispose(CLIENT_DISPOSE_TIMEOUT);
@@ -1581,9 +1648,14 @@ export class LanguageClientsManager {
 
     const folders = new Set<vscode.WorkspaceFolder>();
 
+    // a folder of Markdown suites is detected again, since whether it is a project depends on its Robot Framework
+    const detected: vscode.WorkspaceFolder[] = [];
     if (uri !== undefined && restart) {
       const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri);
-      if (workspaceFolder) {
+      if (workspaceFolder && this._robotProjectKinds.get(workspaceFolder.uri.toString()) === "markdownSuites") {
+        this._takenUpFolders.delete(workspaceFolder.uri.toString());
+        detected.push(workspaceFolder);
+      } else if (workspaceFolder) {
         folders.add(workspaceFolder);
       }
     }
@@ -1600,8 +1672,9 @@ export class LanguageClientsManager {
     }
 
     // The detections of all folders run side by side; each takes up its folder when it ends.
-    const detections =
-      uri === undefined ? (vscode.workspace.workspaceFolders ?? []).map((f) => this.detectRobotProject(f)) : [];
+    const detections = (uri === undefined ? (vscode.workspace.workspaceFolders ?? []) : detected).map((f) =>
+      this.detectRobotProject(f),
+    );
 
     for (const folder of folders) await this.startFolder(folder);
     await Promise.all(detections);
@@ -1625,6 +1698,11 @@ export class LanguageClientsManager {
     return this._robotProjects.get(folder.uri.toString()) === true;
   }
 
+  private async readsMarkdownSuites(folder: vscode.WorkspaceFolder): Promise<boolean> {
+    const state = await this.checkRobotEnvironment(folder);
+    return state.state === "usable" && state.readsMarkdownSuites === true;
+  }
+
   // Detects whether the folder is a Robot Framework project, keeps the answer and takes up a project. A request while a
   // detection runs lets that one end and detects once more afterwards, unless the folder is a project taken up by
   // then. Without a time limit: a large project gets its language server when the search ends, or with the first
@@ -1640,7 +1718,17 @@ export class LanguageClientsManager {
     const cancellation = new vscode.CancellationTokenSource();
     const run = (async () => {
       this.logger.debug(`detecting whether folder '${folder.name}' is a Robot Framework project`);
-      const isProject = await isRobotProject(folder, this.fileExtensions, cancellation.token).catch(() => false);
+      const kind = await robotProjectKind(folder, this.fileExtensions, cancellation.token).catch(
+        (): RobotProjectKind => "none",
+      );
+      if (cancellation.token.isCancellationRequested) return;
+      this._robotProjectKinds.set(key, kind);
+      // A folder of Markdown suites is a project only while its Robot Framework reads them, which a check of its
+      // environment tells, without a message; a switched-off folder starts nothing anyway and gets no check.
+      const isProject =
+        kind === "markdownSuites"
+          ? this.isDisabledForFolder(folder) || (await this.readsMarkdownSuites(folder))
+          : kind === "project";
       // the removal of the folder cancelled the detection
       if (cancellation.token.isCancellationRequested) return;
 
@@ -1687,14 +1775,13 @@ export class LanguageClientsManager {
     if (!isSkippedByRobotFilesSearch(folder, uri, false)) this.scheduleRobotProjectDetection(folder);
   }
 
-  // Only a new Robot Framework file, or a new folder that may hold some, can make a folder a project.
+  // Only a new Robot Framework file or Markdown suite, or a new folder that may hold some, can make a folder a project.
   private async onFileCreated(uri: vscode.Uri): Promise<void> {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     if (folder === undefined || this.isSettledRobotProject(folder) || isSkippedByRobotFilesSearch(folder, uri, true)) {
       return;
     }
-    const name = uri.path.toLowerCase();
-    if (!this.fileExtensions.some((ext) => name.endsWith(`.${ext}`))) {
+    if (!hasExtension(uri.path, [...this.fileExtensions, MARKDOWN_SUITE_EXTENSION])) {
       const stat = await Promise.resolve(vscode.workspace.fs.stat(uri)).catch(() => undefined);
       if (stat === undefined || (stat.type & vscode.FileType.Directory) === 0) return;
     }

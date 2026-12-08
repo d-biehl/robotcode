@@ -91,6 +91,8 @@ export interface InterpreterInfo {
 export interface RobotFrameworkCheck {
   readonly kind: "ok" | "tooOld" | "missing" | "failed";
   readonly version?: string;
+  /** Whether this Robot Framework reads Markdown suites, as the language server decides it. */
+  readonly markdown?: boolean;
 }
 
 interface ProcessResult {
@@ -426,8 +428,8 @@ export class PythonManager {
 
     if (res.status === 0) {
       try {
-        const data = JSON.parse(res.stdout.trim()) as { ok: boolean; version: string };
-        return { kind: data.ok ? "ok" : "tooOld", version: data.version };
+        const data = JSON.parse(res.stdout.trim()) as { ok: boolean; version: string; markdown?: boolean };
+        return { kind: data.ok ? "ok" : "tooOld", version: data.version, markdown: data.markdown === true };
       } catch {
         this.outputChannel.appendLine(`checkRobotVersion ${pythonCommand}: unexpected output ${res.stdout}`);
         return { kind: "failed" };

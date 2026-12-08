@@ -108,7 +108,11 @@ The setting applies to every Markdown file of the project. RobotCode offers noth
 
 Breakpoints can be set on the lines of the code blocks of a Markdown suite, as in a `.robot` file, and debugging stops there.
 
+The Test Explorer shows the tests and tasks of the Markdown suites and follows their changes as in a `.robot` file: a test you write in a code block appears in the tree while you type, before you save, with its run button in the editor.
+
 VS Code asks `robotcode discover info` for the extensions of the `markdown` format when it starts the language server of a folder. After a change of the robot.toml, the language server restarts and serves the Markdown files of the new configuration.
+
+A folder whose only Robot Framework files are `.robot.md` files, without a `robot.toml`, is a Robot Framework project for RobotCode when the Robot Framework of its Python environment is 7.5.1 or newer. With an older one, RobotCode leaves the folder alone.
 
 ## Analysis and formatting
 
@@ -120,7 +124,6 @@ Robocop checks and formats Markdown files with its own support for them, which n
 
 - PyCharm does not support Markdown suites yet.
 - `__init__.robot.md` is a suite file, not an initialization file, since Robot Framework reads it that way. With `md` in `extensions`, `__init__.md` is the initialization file of its folder.
-- The Test Explorer does not refresh its tests when a Markdown file changes.
 - Robot Framework 7.5.0 reads Markdown files too, but counts the lines of its code blocks put together instead of the lines of the file, so RobotCode reads Markdown suites and resources only from 7.5.1 on.
 
 ## See also

@@ -61,7 +61,7 @@
     }
   },
   "activationEvents": [
-    "workspaceContains:**/*.{robot,resource,robotrepl,robotscript}",
+    "workspaceContains:**/*.{robot,resource,robotrepl,robotscript,robot.md}",
     "workspaceContains:robot.toml",
     "workspaceContains:.robot.toml",
     "onDebug",

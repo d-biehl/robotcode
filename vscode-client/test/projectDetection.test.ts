@@ -4,7 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { isRobotProject, isSkippedByRobotFilesSearch } from "../extension/languageclientsmanger";
+import { isRobotProject, isSkippedByRobotFilesSearch, robotProjectKind } from "../extension/languageclientsmanger";
 
 const FILE_EXTENSIONS = ["robot", "resource"];
 
@@ -98,6 +98,42 @@ suite("isRobotProject", () => {
     } finally {
       cancellation.dispose();
     }
+  });
+
+  suite("robotProjectKind", () => {
+    const markdownSuite = "# Shop\n\n```robotframework\n*** Test Cases ***\nExample\n    Log    hello\n```\n";
+
+    test("a folder with only README.md and a Markdown suite is one through its Markdown suites", async () => {
+      const folder = await folderWith({ "README.md": "# Shop\n", "tests/shop.robot.md": markdownSuite });
+      assert.strictEqual(await robotProjectKind(folder, FILE_EXTENSIONS), "markdownSuites");
+    });
+
+    test("other Markdown files do not make a folder one", async () => {
+      const folder = await folderWith({
+        "package.json": '{ "name": "docs" }\n',
+        "README.md": "# docs\n",
+        "docs/guide.md": "# Guide\n",
+      });
+      assert.strictEqual(await robotProjectKind(folder, FILE_EXTENSIONS), "none");
+    });
+
+    test("a Markdown suite in an installed package does not count", async () => {
+      const folder = await folderWith({
+        ...typeScriptProject,
+        "node_modules/fake-pkg/docs/example.robot.md": markdownSuite,
+      });
+      assert.strictEqual(await robotProjectKind(folder, FILE_EXTENSIONS), "none");
+    });
+
+    test("a Markdown suite next to a Robot Framework file is an ordinary project", async () => {
+      const folder = await folderWith({ "tests/shop.robot.md": markdownSuite, "tests/example.robot": suiteFile });
+      assert.strictEqual(await robotProjectKind(folder, FILE_EXTENSIONS), "project");
+    });
+
+    test("a Markdown suite with a robot.toml is an ordinary project", async () => {
+      const folder = await folderWith({ "robot.toml": "", "tests/shop.robot.md": markdownSuite });
+      assert.strictEqual(await robotProjectKind(folder, FILE_EXTENSIONS), "project");
+    });
   });
 });
 

@@ -34,4 +34,11 @@ if __name__ == "__main__":
 
     from robotcode.robot.utils import RF_VERSION
 
-    print(json.dumps({"ok": RF_VERSION >= (5, 0), "version": robot.version.get_version()}))
+    ok = RF_VERSION >= (5, 0)
+    markdown = False
+    if ok:
+        from robotcode.robot.document_formats import MARKDOWN_SUPPORTED
+
+        markdown = MARKDOWN_SUPPORTED
+
+    print(json.dumps({"ok": ok, "version": robot.version.get_version(), "markdown": markdown}))
