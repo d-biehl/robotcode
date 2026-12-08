@@ -28,7 +28,7 @@ None.
 
 ## Impact
 
-- VS Code extension: `vscode-client/extension/testcontrollermanager.ts` (file events, open documents passed to the discovery, folders with suite files), `vscode-client/extension/languageclientsmanger.ts` (the Markdown extensions of each folder from `discover info`, available to the Test Explorer; `isRobotProject` and `onFileCreated` for the project detection), `package.json` (the `workspaceContains` activation event); for the 7.5.1 condition `bundled/tool/utils/check_robot_version.py` and `vscode-client/extension/pythonmanger.ts` (whether Robot Framework reads Markdown suites) and the environment check in `languageclientsmanger.ts`.
+- VS Code extension: `vscode-client/extension/testcontrollermanager.ts` (file events, open documents passed to the discovery, folders with suite files), `vscode-client/extension/languageclientsmanger.ts` (the Markdown extensions of each folder from `discover info`, available to the Test Explorer; `robotProjectKind` and `onFileCreated` for the project detection), `package.json` (the `workspaceContains` activation event); for the 7.5.1 condition `bundled/tool/utils/check_robot_version.py` and `vscode-client/extension/pythonmanger.ts` (whether Robot Framework reads Markdown suites) and the environment check in `languageclientsmanger.ts`.
 - Tests: `vscode-client/test/`.
 - Docs: `docs/src/content/docs/guides/robot-toml/markdown-suites.md`, `docs/src/content/docs/guides/vscode/test-explorer.mdx`, `docs/src/content/docs/guides/vscode/configuration.mdx`.
 - No change to the Python packages, the CLI or the PyCharm plugin. PyCharm does not support Markdown suites.

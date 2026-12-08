@@ -63,7 +63,7 @@ Rejected: put the patterns into `discover info` and match them in the client lik
 
 ### D6: The project detection counts `.robot.md` files
 
-`isRobotProject`, `onFileCreated` and the `workspaceContains` activation event in `package.json` count `robot.md` next to `fileExtensions`, as a fixed extension. The detection has to decide without Python, so it cannot ask `discover info`. `robot.md` is the Markdown extension of Robot Framework's default list. A project that changes `extensions` does so in a `robot.toml`, and that file makes the folder a project anyway.
+`robotProjectKind` (after `isRobotProject`), `onFileCreated` and the `workspaceContains` activation event in `package.json` count `robot.md` next to `fileExtensions`, as a fixed extension. The detection has to decide without Python, so it cannot ask `discover info`. `robot.md` is the Markdown extension of Robot Framework's default list. A project that changes `extensions` does so in a `robot.toml`, and that file makes the folder a project anyway.
 
 Alternatives considered:
 
@@ -76,7 +76,7 @@ Below 7.5.1 RobotCode reads no Markdown suite. A folder that is a project only t
 
 - The detection tells this kind of folder apart: no configuration file makes it a project, and no file of `fileExtensions` lies outside the skipped folders, but a `.robot.md` file does.
 - The check script also prints whether its Robot Framework reads Markdown suites, from `MARKDOWN_SUPPORTED`, the gate the language server uses. The client compares no version strings.
-- When the environment check of such a folder finds no Robot Framework that reads Markdown suites, or any other problem, the folder counts as no project: no environment message, no polling, no language server, no tests. It stays taken up, so environment events and restarts check it again. Because it is no project, the existing detection runs again when a Robot Framework file or a configuration file appears, and such a file makes it an ordinary project.
+- The detection of such a folder checks its environment before it decides. When the check finds no Robot Framework that reads Markdown suites, or any other problem, the folder counts as no project and is not taken up: no environment message, no polling, no language server, no tests. Taking it up would also bring the update notification. An environment event detects such a folder again, and a restart of its language server, as after a change of its environment, detects a folder of this kind again instead of starting it. Because it is no project, the existing detection also runs again when a Robot Framework file or a configuration file appears, and such a file makes it an ordinary project.
 
 A folder that is a project for another reason keeps the minimum 5.0, also when its only suites are `.robot.md` files.
 
