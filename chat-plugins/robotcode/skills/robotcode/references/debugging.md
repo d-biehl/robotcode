@@ -132,7 +132,7 @@ At the `(rdb)` prompt you have the full debug command set, every shell dot-comma
 | `.print <expr>` / `.p` | Evaluate a variable or expression in the selected frame. |
 | `.pprint <expr>` / `.pp` | Same, pretty-printed — readable for nested dicts / lists. |
 | `.whatis <expr>` | Print the Python type of a variable or expression. |
-| `.set ${x} <value>` | Change an existing **scalar** local variable in the selected frame; the value is variable-substituted and stored as a string. To create a variable or set another type, assign it at the prompt (`${x}=    Evaluate    [1, 2]`). Lists/dicts (`@{…}`/`&{…}`) and item access aren't supported. |
+| `.set ${x} <value>` | Change an existing variable in the selected frame. `--test`, `--suite` or `--global` before the name change it as `Set Test Variable`, `Set Suite Variable` or `Set Global Variable` would, so later keywords and tests see it, without running a keyword: nothing is logged and the test's status stays. The value is read like an argument of `Set Variable`: one variable keeps its type (`.set ${n} ${7}` is the number 7, `.set ${x} ${items}` the list), anything else is a string. `@{…}`/`&{…}` take a list/dict (`.set @{items} ${{['a', 'b']}}`). Create new variables at the prompt (`${x}=    Set Variable    …`). |
 | `.display <expr>` / `.undisplay <expr>` | Show `<expr>`'s value automatically at every following stop / stop showing it. |
 
 **Source:**
