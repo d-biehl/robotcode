@@ -45,7 +45,13 @@ from robot.variables import evaluate_expression
 from robotcode.core.event import event
 from robotcode.core.utils.logging import LoggingDescriptor
 from robotcode.robot.utils import RF_VERSION
-from robotcode.robot.utils.variables import is_variable
+from robotcode.robot.utils.variables import (
+    VariableScope,
+    is_variable,
+    is_whole_variable,
+    set_local_variable,
+    set_scope_variable,
+)
 
 from .dap_types import (
     Breakpoint,
@@ -1858,7 +1864,6 @@ class Debugger:
             result["len()"] = self._create_variable("len()", len(value))
         return list(result.values())
 
-    IS_VARIABLE_RE: ClassVar = re.compile(r"^[$@&]\{.*\}(\[[^\]]*\])?$")
     IS_VARIABLE_ASSIGNMENT_RE: ClassVar = re.compile(r"^[$@&]\{.*\}=?$")
     SPLIT_LINE: ClassVar = re.compile(r"(?= {2,}| ?\t)\s*")
     CURRDIR: ClassVar = re.compile(r"(?i)\$\{CURDIR\}")
@@ -2219,21 +2224,54 @@ class Debugger:
             ),
             None,
         )
+        if entry is None:
+            if variables_reference in self._variables_cache:
+                raise ValueError("Items of lists and dictionaries cannot be set.")
+            raise ReferenceError("Invalid variable reference.")
 
-        if entry is not None:
-            context = entry.context()
-            if context is not None:
-                variables = context.variables.current
+        context = entry.context()
+        frame_variables = entry.get_first_or_self().variables()
+        if context is None or frame_variables is None:
+            raise RuntimeError("Frame is no longer available.")
 
-                if (name[2:-1] if self.IS_VARIABLE_RE.match(name) else name) not in variables:
-                    raise NameError(f"Variable '{name}' not found.")
+        new_value = self._evaluate_set_value(value, frame_variables)
+        if variables_reference == entry.local_id:
+            set_local_variable(frame_variables, name, new_value)
+        elif variables_reference == entry.test_id:
+            set_scope_variable(context.variables, VariableScope.TEST, name, new_value)
+        elif variables_reference == entry.suite_id:
+            set_scope_variable(context.variables, VariableScope.SUITE, name, new_value)
+        else:
+            set_scope_variable(context.variables, VariableScope.GLOBAL, name, new_value)
 
-                evaluated_value = internal_evaluate_expression(variables.replace_string(value), variables)
-                variables[name] = evaluated_value
+        return self._create_set_variable_result(new_value)
 
-                return self._create_set_variable_result(evaluated_value)
+    def set_expression(
+        self,
+        expression: str,
+        value: str,
+        frame_id: Optional[int] = None,
+        format: Optional[ValueFormat] = None,
+    ) -> SetVariableResult:
+        name = expression.strip()
+        if not is_whole_variable(name):
+            raise ValueError(f"Only whole variables (${{name}}, @{{name}}, &{{name}}) can be set, not '{expression}'.")
 
-        raise ReferenceError("Invalid variable reference.")
+        if frame_id is None:
+            entry = self.stack_frames[0] if self.stack_frames else None
+        else:
+            entry = next((v for v in self.stack_frames if v.id == frame_id), None)
+        if entry is None:
+            raise RuntimeError("Frame is no longer available.")
+
+        return self.set_variable(entry.local_id, name, value, format)
+
+    @staticmethod
+    def _evaluate_set_value(value: str, variables: Any) -> Any:
+        # as the Debug Console evaluates an expression, but without running a keyword
+        if is_variable(value.strip()):
+            return variables.replace_scalar(value.strip())
+        return internal_evaluate_expression(variables.replace_string(value), variables)
 
     def set_exception_breakpoints(
         self,

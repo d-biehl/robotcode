@@ -41,6 +41,8 @@ Click left of the line numbers to set a breakpoint in a test, a keyword or a res
 - RobotCode shows the values of the variables at the end of the lines in the editor, and hovering over a variable shows its value;
 - the debug toolbar continues (<kbd>F5</kbd>), steps over (<kbd>F10</kbd>), into (<kbd>F11</kbd>) and out of (<kbd>Shift+F11</kbd>) a keyword, and stops the run.
 
+**Set Value** in the context menu of a variable in the Run and Debug view changes the variable in the scope it is shown under; under test, suite or global it changes the way `Set Test Variable`, `Set Suite Variable` and `Set Global Variable` do, so the keywords that follow see the new value. On a watch expression that is a whole variable, such as `${order}`, **Set Value** changes the variable in the selected frame. The new value is a Python expression in which Robot Framework variables are replaced, so a string needs quotes, `'shipped'` and not `shipped`; a value that is one variable, such as `${product}`, takes that variable's value. Items of lists and dictionaries can't be changed.
+
 <ThemeImage
   name="running-debug"
   alt="A debug session stopped at a breakpoint in the keyword Create Order: the Run and Debug view shows the local variables express, product and quantity and the call stack, the editor highlights the line with the breakpoint."

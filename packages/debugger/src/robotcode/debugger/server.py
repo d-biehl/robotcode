@@ -37,6 +37,8 @@ from .dap_types import (
     SetBreakpointsResponseBody,
     SetExceptionBreakpointsArguments,
     SetExceptionBreakpointsResponseBody,
+    SetExpressionArguments,
+    SetExpressionResponseBody,
     SetVariableArguments,
     SetVariableResponseBody,
     StackTraceArguments,
@@ -367,6 +369,26 @@ class DebugAdapterServerProtocol(DebugAdapterProtocol):
     ) -> SetVariableResponseBody:
         result = Debugger.instance.set_variable(variables_reference, name, value, format)
         return SetVariableResponseBody(
+            value=result.value,
+            type=result.type,
+            variables_reference=result.variables_reference,
+            named_variables=result.named_variables,
+            indexed_variables=result.indexed_variables,
+        )
+
+    @rpc_method(name="setExpression", param_type=SetExpressionArguments)
+    async def _set_expression(
+        self,
+        arguments: SetExpressionArguments,
+        expression: str,
+        value: str,
+        frame_id: Optional[int] = None,
+        format: Optional[ValueFormat] = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> SetExpressionResponseBody:
+        result = Debugger.instance.set_expression(expression, value, frame_id, format)
+        return SetExpressionResponseBody(
             value=result.value,
             type=result.type,
             variables_reference=result.variables_reference,

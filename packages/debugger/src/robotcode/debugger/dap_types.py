@@ -1063,6 +1063,45 @@ class SetVariableResponse(Response, _SetVariableResponse):
     body: SetVariableResponseBody = field()
 
 
+@dataclass
+class SetExpressionArguments(Model):
+    expression: str
+    value: str
+    frame_id: Optional[int] = None
+    format: Optional[ValueFormat] = None
+
+
+@dataclass
+class _SetExpressionRequest:
+    arguments: SetExpressionArguments
+
+
+@dataclass
+class SetExpressionRequest(Request, _SetExpressionRequest):
+    arguments: SetExpressionArguments = field()
+    command: str = "setExpression"
+
+
+@dataclass
+class SetExpressionResponseBody(Model):
+    value: str
+    type: Optional[str] = None
+    presentation_hint: Optional[VariablePresentationHint] = None
+    variables_reference: Optional[int] = None
+    named_variables: Optional[int] = None
+    indexed_variables: Optional[int] = None
+
+
+@dataclass
+class _SetExpressionResponse:
+    body: SetExpressionResponseBody
+
+
+@dataclass
+class SetExpressionResponse(Response, _SetExpressionResponse):
+    body: SetExpressionResponseBody = field()
+
+
 @dataclass(unsafe_hash=True)
 class ExceptionFilterOptions(Model):
     filter_id: str

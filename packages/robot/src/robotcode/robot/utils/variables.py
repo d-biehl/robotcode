@@ -1,5 +1,6 @@
 import functools
 import hashlib
+from enum import Enum
 from pathlib import Path
 from typing import Any, Optional, Sequence, Tuple, cast
 
@@ -284,3 +285,55 @@ def environment_value_hash(value: Optional[str]) -> Optional[str]:
     What the analysis cache keeps instead of the value, so that no value of the environment ends up in it.
     """
     return hashlib.sha256(value.encode("utf-8", "surrogateescape")).hexdigest() if value is not None else None
+
+
+class VariableScope(Enum):
+    """A scope a debugger sets a variable in, named as the debuggers show it."""
+
+    LOCAL = "Local"
+    TEST = "Test"
+    SUITE = "Suite"
+    GLOBAL = "Global"
+
+
+def is_whole_variable(text: str) -> bool:
+    """Whether `text` is one variable, `${name}`, `@{name}` or `&{name}`, without items, a variable in its name or
+    inline Python, as only such a variable can be set."""
+    match = search_variable(text, identifiers="$@&", ignore_errors=True)
+    return (
+        match.is_variable()
+        and not match.items
+        and match.base is not None
+        and not match.base.startswith("{")
+        and not contains_variable(match.base)
+    )
+
+
+def _check_variable_exists(variables: Any, scope: VariableScope, name: str) -> None:
+    if name[2:-1] not in variables:
+        raise NameError(f"Variable '{name}' not found in the {scope.value} scope.")
+
+
+def set_local_variable(variables: Any, name: str, value: Any) -> None:
+    """Set the existing variable `name` in `variables`, the own variables of a frame."""
+    _check_variable_exists(variables, VariableScope.LOCAL, name)
+    variables[name] = value
+
+
+def set_scope_variable(scopes: Any, scope: VariableScope, name: str, value: Any) -> None:
+    """Set the existing variable `name` in the Test, Suite or Global scope of `scopes`, Robot Framework's
+    `VariableScopes`, as `Set Test Variable`, `Set Suite Variable` and `Set Global Variable` do: the scopes from the
+    current one up to the target one get the value too."""
+    if scope == VariableScope.TEST:
+        if scopes._test is None:
+            raise RuntimeError("No test is running.")
+        _check_variable_exists(scopes._test, scope, name)
+        scopes.set_test(name, value)
+    elif scope == VariableScope.SUITE:
+        _check_variable_exists(scopes._suite, scope, name)
+        scopes.set_suite(name, value)
+    elif scope == VariableScope.GLOBAL:
+        _check_variable_exists(scopes._global, scope, name)
+        scopes.set_global(name, value)
+    else:
+        raise ValueError(f"{scope.value} is not a shared scope.")
