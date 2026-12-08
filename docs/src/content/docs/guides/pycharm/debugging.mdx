@@ -43,7 +43,7 @@ The option **Stop on entry** of a run configuration pauses the run at the start 
 
 The frames show the keywords, tests and suites that run, with their file and line where they have one. The variables of the selected frame are grouped: the local variables first, then those of the test, the suite and the global ones. Each variable shows the name of its Python type, and lists and dictionaries can be expanded.
 
-**Set Value...** changes a local variable of the innermost frame. The new value is a Python expression in which Robot Framework variables are replaced, so a string needs quotes: `'shipped'`, not `shipped`.
+**Set Value...** changes a variable in the scope it is shown under, the local variables of any frame or the test, suite or global ones; under test, suite or global it changes the way `Set Test Variable`, `Set Suite Variable` and `Set Global Variable` do, so the keywords that follow see the new value. Items of lists and dictionaries can't be changed. The new value is a Python expression in which Robot Framework variables are replaced, so a string needs quotes: `'shipped'`, not `shipped`; a value that is one variable, such as `${product}`, takes that variable's value.
 
 While the run is paused, hovering over a variable in the editor shows its value.
 

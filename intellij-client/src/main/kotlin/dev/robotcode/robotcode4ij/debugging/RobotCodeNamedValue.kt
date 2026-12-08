@@ -17,12 +17,12 @@ import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
 import org.eclipse.lsp4j.jsonrpc.messages.ResponseError
 
 /**
- * A variable or a child of one, whose requests run in [scope]. [localScopeReference] is set only for a variable
- * directly in the Local scope of the innermost frame: the debugger assigns a new value in the innermost variable scope
- * of the run, so only such a variable can be changed where the Variables view shows it.
+ * A variable or a child of one, whose requests run in [scope]. [scopeReference] is the reference of the scope the
+ * variable is shown in, the Local scope of a frame or the group Test, Suite or Global, where the debugger changes it;
+ * an item of a list or dictionary has none, so it can't be changed.
  */
 class RobotCodeNamedValue(
-    val variable: Variable, private val localScopeReference: Int?, val debugServer: IDebugProtocolServer,
+    val variable: Variable, private val scopeReference: Int?, val debugServer: IDebugProtocolServer,
     private val scope: CoroutineScope,
 ) : XNamedValue(variable.name ?: "") {
 
@@ -54,7 +54,7 @@ class RobotCodeNamedValue(
     }
 
     override fun getModifier(): XValueModifier? {
-        val scopeReference = localScopeReference ?: return null
+        val reference = scopeReference ?: return null
         return object : XValueModifier() {
             override fun getInitialValueEditorText(): String? = variable.value
 
@@ -68,7 +68,7 @@ class RobotCodeNamedValue(
                 scope.launch {
                     val error = try {
                         debugServer.setVariable(SetVariableArguments().apply {
-                            variablesReference = scopeReference
+                            variablesReference = reference
                             name = variable.name
                             value = expression.expression
                         }).awaitRequest()

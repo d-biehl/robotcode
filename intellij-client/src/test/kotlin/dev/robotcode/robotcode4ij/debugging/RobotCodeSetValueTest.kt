@@ -1,10 +1,13 @@
 package dev.robotcode.robotcode4ij.debugging
 
+import com.intellij.xdebugger.frame.XExecutionStack
+import com.intellij.xdebugger.frame.XStackFrame
 import com.intellij.xdebugger.frame.XValue
 import com.intellij.xdebugger.frame.XValueChildrenList
 import com.intellij.xdebugger.frame.XValueModifier
 import com.intellij.xdebugger.impl.breakpoints.XExpressionImpl
 import org.eclipse.lsp4j.debug.StackFrame
+import org.eclipse.lsp4j.debug.StackTraceResponse
 import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
 import org.eclipse.lsp4j.jsonrpc.debug.json.DebugMessageJsonHandler
 import org.eclipse.lsp4j.jsonrpc.debug.messages.DebugResponseMessage
@@ -48,48 +51,72 @@ class RobotCodeSetValueTest {
         name = "Sample.Do Something"
     }
 
+    private val outerFrame = StackFrame().apply {
+        id = 2
+        name = "Sample.My Test"
+    }
+
     private fun childrenOf(compute: (RecordingNode) -> Unit): XValueChildrenList {
         return RecordingNode().also(compute).children.single()
     }
 
     private fun values(children: XValueChildrenList): List<XValue> = (0 until children.size()).map { children.getValue(it) }
 
-    private fun localsOf(innermost: Boolean): XValueChildrenList {
-        val stackFrame = RobotCodeStackFrame(frame, debugServer, immediateScope, depth = 2, innermost = innermost)
+    private fun localsOf(stackFrame: XStackFrame): XValueChildrenList {
         return childrenOf { stackFrame.computeChildren(it) }
+    }
+
+    private fun locals(): XValueChildrenList = localsOf(RobotCodeStackFrame(frame, debugServer, immediateScope, 2))
+
+    // sets the first value of [children] to 'changed' and returns the variables reference the request names
+    private fun setFirst(children: XValueChildrenList): Int {
+        val callback = Callback()
+        values(children).first().modifier!!.setValue(XExpressionImpl.fromText("'changed'"), callback)
+        assertTrue(callback.modified)
+        return debugServer.setVariableRequests.last().variablesReference
     }
 
     @Test
     fun localVariablesOfTheInnermostFrameCanBeChanged() {
-        val children = localsOf(innermost = true)
+        val children = locals()
 
         assertEquals(2, children.size())
         assertTrue(values(children).all { it.modifier != null })
+        assertEquals(1, setFirst(children))
     }
 
     @Test
-    fun localVariablesOfAnOuterFrameCannotBeChanged() {
-        val children = localsOf(innermost = false)
+    fun localVariablesOfAnOuterFrameCanBeChanged() {
+        val stack = RobotCodeExecutionStack(
+            StackTraceResponse().apply { stackFrames = arrayOf(frame, outerFrame) }, debugServer, immediateScope, 1
+        )
+        val frames = mutableListOf<XStackFrame>()
+        stack.computeStackFrames(1, object : XExecutionStack.XStackFrameContainer {
+            override fun addStackFrames(stackFrames: List<XStackFrame>, last: Boolean) {
+                frames.addAll(stackFrames)
+            }
+
+            override fun errorOccurred(errorMessage: String) = throw AssertionError(errorMessage)
+        })
+
+        val children = localsOf(frames.single())
 
         assertEquals(2, children.size())
-        assertTrue(values(children).all { it.modifier == null })
+        assertTrue(values(children).all { it.modifier != null })
+        assertEquals(1, setFirst(children))
     }
 
     @Test
-    fun suiteAndGlobalVariablesCannotBeChanged() {
-        val groups = localsOf(innermost = true).bottomGroups
+    fun suiteAndGlobalVariablesCanBeChanged() {
+        val groups = locals().bottomGroups
 
         assertEquals(listOf("Suite", "Global"), groups.map { it.name })
-        groups.forEach { group ->
-            val children = childrenOf { group.computeChildren(it) }
-            assertEquals(1, children.size())
-            assertTrue(values(children).all { it.modifier == null })
-        }
+        assertEquals(listOf(2, 3), groups.map { group -> setFirst(childrenOf { group.computeChildren(it) }) })
     }
 
     @Test
     fun itemsOfAListCannotBeChanged() {
-        val list = values(localsOf(innermost = true))[1]
+        val list = values(locals())[1]
 
         val children = childrenOf { list.computeChildren(it) }
 

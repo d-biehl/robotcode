@@ -19,15 +19,13 @@ import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
 import kotlin.io.path.Path
 
 /**
- * A frame of the stack at a stop, whose requests run in [scope]. [depth] is its distance from the bottom of the stack,
- * and [innermost] is set for the top frame, whose Local variables can be changed.
+ * A frame of the stack at a stop, whose requests run in [scope]. [depth] is its distance from the bottom of the stack.
  */
 class RobotCodeStackFrame(
     val frame: StackFrame,
     val debugServer: IDebugProtocolServer,
     private val scope: CoroutineScope,
     private val depth: Int,
-    private val innermost: Boolean,
 ) : XStackFrame() {
     override fun getSourcePosition(): XSourcePosition? {
         val file = VfsUtil.findFile(Path(frame.source?.path ?: return null), false)
@@ -65,9 +63,8 @@ class RobotCodeStackFrame(
                 debugServer.scopes(ScopesArguments().apply { frameId = frame.id }).awaitRequest().scopes.orEmpty()
             val localScope = scopes.firstOrNull { it.name.lowercase() == "local" }
             if (localScope != null) {
-                val localScopeReference = localScope.variablesReference.takeIf { innermost }
                 debugServer.children(localScope.variablesReference, planChildren()).forEach {
-                    list.add(it.name, RobotCodeNamedValue(it, localScopeReference, debugServer, scope))
+                    list.add(it.name, RobotCodeNamedValue(it, localScope.variablesReference, debugServer, scope))
                 }
             }
             scopes.filter { it !== localScope }.forEach {

@@ -49,7 +49,7 @@ class RobotCodeHoverServerTest : BasePlatformTestCase() {
         val file = myFixture.configureByText("suite.robot", "*** Test Cases ***\nFirst\n    Log    \${user}\n")
         val debugServer = FakeDebugServer()
         val scope = CoroutineScope(Dispatchers.Default)
-        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, scope, 0, true)
+        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, scope, 0)
         val evaluator = RobotCodeDebuggerEvaluator(debugServer, frame, scope)
 
         val info = evaluator.getExpressionInfoAtOffsetAsync(project, myFixture.editor.document, 36, false)

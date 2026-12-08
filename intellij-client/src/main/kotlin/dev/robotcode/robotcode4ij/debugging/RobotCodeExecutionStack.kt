@@ -17,7 +17,7 @@ import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
     // created once per stop, so that the top frame and the frame list are the same objects
     private val frames = stack.stackFrames.orEmpty().let { frames ->
         frames.mapIndexed { index, frame ->
-            RobotCodeStackFrame(frame, debugServer, scope, depth = frames.size - 1 - index, innermost = index == 0)
+            RobotCodeStackFrame(frame, debugServer, scope, depth = frames.size - 1 - index)
         }
     }
 

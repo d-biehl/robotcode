@@ -45,12 +45,11 @@ class RobotCodeStackFrameTest {
         FakeDebugServer(),
         immediateScope,
         depth,
-        innermost = false
     )
 
     private fun presentationOf(frame: StackFrame): Recorder {
         return Recorder().also {
-            RobotCodeStackFrame(frame, FakeDebugServer(), immediateScope, 0, false).customizePresentation(it)
+            RobotCodeStackFrame(frame, FakeDebugServer(), immediateScope, 0).customizePresentation(it)
         }
     }
 

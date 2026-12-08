@@ -59,7 +59,7 @@ class RobotCodeDebuggerEvaluatorTest {
     }
 
     private fun evaluate(debugServer: IDebugProtocolServer, expression: String, callback: Callback) {
-        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, immediateScope, 0, true)
+        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, immediateScope, 0)
         RobotCodeDebuggerEvaluator(debugServer, frame, immediateScope).evaluate(expression, callback, null)
     }
 
@@ -92,7 +92,7 @@ class RobotCodeDebuggerEvaluatorTest {
     fun theResultArrivesFromABackgroundThreadAfterTheCallHasReturned() {
         val debugServer = SlowDebugServer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, scope, 0, true)
+        val frame = RobotCodeStackFrame(StackFrame().apply { id = 1 }, debugServer, scope, 0)
         val callback = Callback()
 
         RobotCodeDebuggerEvaluator(debugServer, frame, scope).evaluate("Sleep    5s", callback, null)

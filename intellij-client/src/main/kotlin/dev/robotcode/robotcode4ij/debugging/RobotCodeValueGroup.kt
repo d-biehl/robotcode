@@ -17,7 +17,7 @@ class RobotCodeValueGroup(
         scope.addChildrenLater(node) {
             val children = debugServer.children(variableRef, planChildren())
             XValueChildrenList().apply {
-                children.forEach { add(it.name, RobotCodeNamedValue(it, null, debugServer, scope)) }
+                children.forEach { add(it.name, RobotCodeNamedValue(it, variableRef, debugServer, scope)) }
             }
         }
     }
