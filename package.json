@@ -2483,12 +2483,12 @@
     "@vscode/codicons": "^0.0.45",
     "@vscode/python-environments": "^1.4.0",
     "@vscode/python-extension": "^1.0.6",
-    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-prettier": "^5.5.7",
     "globals": "^17.15.0",
     "mocha": "^12.0.3",
@@ -2497,7 +2497,7 @@
     "preact": "^11.3.0",
     "prettier": "^3.10.2",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.75.0"
   },
   "overrides": {
     "@vscode/python-environments": {
