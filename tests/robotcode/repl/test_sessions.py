@@ -1580,7 +1580,12 @@ def test_the_files_of_a_session_whose_process_was_ended_from_outside_are_removed
         os.kill(pid, signal.SIGKILL)
 
     assert _process_ends(pid)
-    assert session_id not in _robotcode("session", "list").stdout
+    # Windows removes the pipe of an ended process a moment after its exit code is set, and the session counts as
+    # open until then.
+    deadline = time.monotonic() + 10
+    while session_id in _robotcode("session", "list").stdout:
+        assert time.monotonic() < deadline, "the session is still listed"
+        time.sleep(0.05)
     assert list(sessions_dir().glob(f"{session_id}*")) == []
 
 
