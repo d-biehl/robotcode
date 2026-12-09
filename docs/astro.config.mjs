@@ -99,7 +99,7 @@ export default defineConfig({
       },
       plugins: [
         // Algolia DocSearch instead of Pagefind; the key is the public search-only key of the index.
-        starlightDocSearch({ appId: "7D5ZR1RO6N", apiKey: "699cc9be1fe74f0953afdd17beb6e9c9", indexName: "robotcode" }),
+        starlightDocSearch({ appId: "7D5ZR1RO6N", apiKey: "699cc9be1fe74f0953afdd17beb6e9c9", indices: ["robotcode"] }),
         starlightBlog({
           prefix: "news",
           title: "News",
