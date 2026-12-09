@@ -16,7 +16,7 @@ The LSP features on the semantic-model path are tested almost only by comparing 
   - selection ranges, inline values, debug expressions: `${var}` in inline Python, variables after `${}`, dynamic names at definitions;
   - semantic tokens: `NONE` in setups, continuation lines of inner calls, an incomplete `ELSE`, the own arguments of Run Keyword variants, FOR and WHILE options, invalid section headers, rejected `VAR` lines, assignments without a keyword.
 - The places where the model path is better than the legacy path are recorded as allowed differences.
-- Not part of this change: rules that are decided to change after the cleanup, and behaviors that are still missing. Their changes follow after `semantic-model-cleanup`, on the semantic-model path only.
+- Not part of this change: rules that are decided to change after the cleanup, and behaviors that are still missing. Their changes follow after `semantic-model-cleanup`, on the semantic-model path only: `semantic-model-keyword-arguments`, `semantic-model-variables-at-cursor`, `semantic-model-tokens-and-code-actions` and `semantic-model-variables-set-by-keywords`.
 
 ## Capabilities
 
@@ -40,5 +40,5 @@ The LSP features on the semantic-model path are tested almost only by comparing 
 
 - **Code**: the semantic-model branches of `inlay_hint.py`, `signature_help.py`, `code_action_documentation.py`, `code_action_quick_fixes.py` and `semantic_tokens.py`, the candidate extraction in `model_variables.py` that selection ranges, inline values and debug expressions share, and the `SemanticAnalyzer` (`analyzer.py`, `model.py`, `run_keyword.py`). The legacy path does not change.
 - **Tests**: new `test_<feature>_rules.py` modules and a fixture for documents on the model path in `tests/robotcode/language_server/robotframework/parts/`; the documentation target and link tests run on both paths.
-- **Plans**: hard prerequisite of `semantic-model-switchover` (no regressions when the default flips) and of `semantic-model-cleanup` (tests before the comparisons go); the switchover's Level-D fixture accepts the recorded differences and also compares the diagnostics of both paths. The findings that belong to `semantic-model-token-rendering`, `variables-import-signature` and `disable-diagnostic-for-line` go to those changes.
+- **Plans**: hard prerequisite of `semantic-model-switchover` (no regressions when the default flips) and of `semantic-model-cleanup` (tests before the comparisons go); the switchover's Level-D fixture accepts the recorded differences and also compares the diagnostics of both paths. The findings that belong to `semantic-model-token-rendering`, `variables-import-signature` and `disable-diagnostic-for-line` go to those changes. The bugs in code without a model branch are fixed by `code-action-and-selection-range-fixes`, which is archived after this change.
 - Not breaking; the legacy path and the flag default stay as they are.

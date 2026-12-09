@@ -32,7 +32,7 @@ The test session shares one language server on `tests/.../parts/data`. `open_tem
 
 **Non-Goals:**
 - No change to the legacy path: `NamespaceAnalyzer`, `ModelHelper`, `KeywordTokenAnalyzer` and the `else` branches keep their bugs.
-- No fixes in code without a model branch. That code is Surround, Extract Keyword, Disable for this line, Create local and suite variable, Add argument, the UTF-16 conversion of code action ranges and the number of selection range results. Its fixes come as small changes of their own.
+- No fixes in code without a model branch. That code is Surround, Extract Keyword, Disable for this line, Create local and suite variable, Add argument, the UTF-16 conversion of code action ranges and the number of selection range results. Disable for this line belongs to `disable-diagnostic-for-line`, the rest to `code-action-and-selection-range-fixes`, which can come at any time and is archived after this change, because its deltas extend the capabilities this change creates.
 - No behavior that is decided to change after the cleanup, and no behavior that is still missing (D2).
 - No Level-D fixture and no flip of the default; both are `semantic-model-switchover`.
 - No tests of the legacy path.
@@ -85,6 +85,8 @@ The specs pin the behavior that is right today or after the fixes of D4. The sce
   - `Variables` imports, which belong to `variables-import-signature`;
   - Disable for this line, which belongs to `disable-diagnostic-for-line`;
   - the code without a model branch.
+
+The first two groups are planned as changes after the cleanup: `semantic-model-keyword-arguments` (parameter names, the separator width, template rows, inner calls, `Import Library`, keyword names from variables), `semantic-model-variables-at-cursor` (selection ranges, inline values, debug expressions, `$var` in expressions, item and attribute access), `semantic-model-tokens-and-code-actions` (the other token rules and the documentation targets) and `semantic-model-variables-set-by-keywords` (variables with a scope other than local).
 
 Where a rule touches one of these, the scenario uses a case that does not. For example, the inlay hint scenarios use keywords without positional-only parameters, and the inline value scenarios stop on single-line statements.
 
@@ -186,7 +188,7 @@ Within a feature, the tests of the rules that hold today come first and pass at 
 
 ## Risks / Trade-offs
 
-- **[Rules from probes are wrong on a version or format that was not probed]** Not probed were Robot Framework 7.1 and 7.4 for some features, the tab and pipe formats, CRLF, characters outside the BMP, and `.resource` and `__init__.robot` files. → Every test runs on all versions in `hatch run test:test`. A scenario that fails on one version is checked against Robot Framework itself before the test or the spec changes; unclear cases are decided with the user.
+- **[Rules from probes are wrong on a version or format that was not probed]** Not probed were Robot Framework 7.1 and 7.4 for some features, the tab and pipe formats, CRLF, characters outside the BMP, `.resource` and `__init__.robot` files, and Markdown suites, which came after the review (Robot Framework 7.5.1 and newer). → Every test runs on all versions in `hatch run test:test`. A scenario that fails on one version is checked against Robot Framework itself before the test or the spec changes; unclear cases are decided with the user.
 - **[A fix in the analyzer changes other features]** For example, empty argument tokens (IH5, SH4) are also seen by the semantic tokens, hover and the argument checks. → After each fix, the full matrix and the comparison suites run.
 - **[The handler tests are slower than unit tests]** → One server for all modules, small files, no workspace scan per test.
 - **[Level-D finds more differences in recordings that never ran with the model]** → The switchover decides them like the cases of D5. The tests of this change show which rule each one touches.
