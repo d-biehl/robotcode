@@ -1,6 +1,6 @@
-// The decorations of the Halloween season, loaded by Halloween.astro on the home page and the news pages while the
-// season is active and Spooky mode is on. One animation loop drives every part; it pauses while the tab is hidden and
-// while Spooky mode is off, and with reduced motion it shows one still frame instead.
+// The decorations of the Halloween season, loaded by Season.astro on the home page and the news pages while the
+// season is active and Spooky mode is on. The shared loop (../shared) drives every part; it pauses while the tab is
+// hidden and while Spooky mode is off, and with reduced motion it shows one still frame instead.
 import "./halloween.css";
 import { bats } from "./bats";
 import { bloodTitle } from "./blood";
@@ -8,11 +8,10 @@ import { ghost } from "./ghost";
 import { pumpkin } from "./pumpkin";
 import { createWeb, spiders } from "./spiders";
 import { homeWeather, pageWeather } from "./weather";
+import { runParts } from "../shared";
 import { el, world, type Page, type Part } from "./world";
 
-let parts: Part[] | null = null;
-let raf = 0;
-let last = 0;
+let sync: (() => void) | null = null;
 
 // the gradients that the spiders and the pumpkin share
 function addGradients() {
@@ -60,46 +59,9 @@ function build(page: Page): Part[] {
   return list.filter((p): p is Part => p !== null);
 }
 
-const active = () =>
-  document.documentElement.dataset.season !== undefined && document.documentElement.dataset.spooky !== "off";
-
-// The decorations move at about 30 pictures a second: smooth enough for them, and every picture makes the browser
-// paint what moved, so that 60 or the 120 of a fast display would only cost more.
-const STEP = 1 / 30;
-
-function frame(now: number) {
-  raf = requestAnimationFrame(frame);
-  const elapsed = (now - last) / 1000;
-  if (elapsed < STEP - 0.004) return;
-  last = now;
-  const dt = Math.min(0.05, elapsed);
-  for (const p of parts!) p.update(dt, now);
-}
-
-// runs the loop when the decorations may move, or shows their still state
-function sync() {
-  cancelAnimationFrame(raf);
-  raf = 0;
-  if (!parts || !active()) return;
-  if (world.reduced()) {
-    for (const p of parts) {
-      p.calm?.();
-      p.update(0, performance.now());
-    }
-    return;
-  }
-  if (document.hidden) return;
-  last = performance.now();
-  raf = requestAnimationFrame(frame);
-}
-
 export function startHalloween(page: string): void {
-  if (!parts) {
+  if (!sync) {
     world.page = page as Page;
-    parts = build(world.page);
-    document.addEventListener("visibilitychange", sync);
-    document.addEventListener("rc-spooky", sync);
-    world.motionQuery.addEventListener("change", sync);
-  }
-  sync();
+    sync = runParts(build(world.page));
+  } else sync();
 }

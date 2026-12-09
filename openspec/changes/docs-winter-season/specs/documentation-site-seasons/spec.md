@@ -91,7 +91,7 @@ During the winter season the home page and the news pages SHALL show snow fallin
 
 ### Requirement: Snow that settles
 
-Some of the falling snow SHALL settle and stay: on the letters of the home page title where they are flat enough to hold it, on the news badge, the action buttons, the gallery picture and the demo windows of the home page, on the title, screenshots and code blocks of a news post, and in a low drift along the bottom of the window. A page SHALL open with some snow already lying.
+Some of the falling snow SHALL settle and stay: on the letters of the home page title where they are flat enough to hold it, on the news badge, the action buttons, the gallery picture and the demo windows of the home page, on the title, screenshots and code blocks of a news post, and in a drift along the bottom of the window. A page SHALL open with some snow already lying.
 
 #### Scenario: Snow on the title
 - **WHEN** a visitor looks at the home page title during the winter season
@@ -100,6 +100,28 @@ Some of the falling snow SHALL settle and stay: on the letters of the home page 
 #### Scenario: Opening a page
 - **WHEN** a visitor opens the home page during the winter season
 - **THEN** snow already lies on the title, the buttons, the picture and along the bottom of the window
+
+### Requirement: Growing snowdrift
+
+While a page with decorations is shown, the drift along the bottom of the window SHALL slowly grow from a low drift to about half the window's height in about an hour, and then stop growing. Now and then a gust SHALL blow it into snowdrifts. The elves SHALL always walk on its surface; presents and charms in it SHALL slowly be snowed in. Adding `snowfall=<minutes>` to a winter preview SHALL open the page with the drift as deep as after that many minutes.
+
+#### Scenario: Snowed in
+- **WHEN** a visitor leaves the home page open for about an hour during the winter season
+- **THEN** snow covers about the lower half of the window
+- **AND** the Festive mode switch and the sound switches stay visible above it
+
+#### Scenario: Snowdrifts from a gust
+- **WHEN** a gust of wind blows across a deep drift
+- **THEN** snow moves with the wind and piles up in drifts that stay until the next gust
+
+#### Scenario: Elves on deep snow
+- **WHEN** an elf walks along a deep drift
+- **THEN** it walks on the surface of the snow, over the drifts, and buries its present there
+- **AND** a present that the snow has covered completely is gone, and the elves bury new ones
+
+#### Scenario: Snowfall preview
+- **WHEN** a visitor opens `/?season=christmas&snowfall=60`
+- **THEN** the drift is as deep as after the page had been open for an hour
 
 ### Requirement: Winter night sky
 
@@ -239,7 +261,7 @@ The music switch SHALL play a music box made in the browser: public-domain Chris
 
 ### Requirement: Winter season on news pages
 
-During the winter season the news pages SHALL show the winter decorations of the home page except those of its hero and bands: the night sky, the lights and the fir branch at the top of the page, the falling and settling snow, Santa or the fireworks, the elves, the countdown, sound and music. The text of the posts SHALL stay unchanged.
+During the winter season the news pages SHALL show the winter decorations of the home page except those of its hero and bands: the night sky, the lights and the fir branch at the top of the page, the falling and settling snow, a post title in ice blue, Santa or the fireworks, the elves, the countdown, sound and music. The text of the posts SHALL stay unchanged.
 
 #### Scenario: Shared post
 - **WHEN** a visitor opens a news post from a shared link during the winter season

@@ -1,10 +1,11 @@
 ---
-// Starlight's ThemeProvider, plus the seasons of the site: before the page is painted, its inline script decides
-// whether it is the Halloween season (October 20 to November 2 by the visitor's date, or `?season=halloween` to
-// preview it) and marks it with `data-season` on <html>. In the season it shows the pumpkin favicon, keeps the
-// decorations off when the visitor turned "Spooky mode" off (`data-spooky="off"`), and starts in the dark theme unless
-// the visitor picked the light or the dark theme. The site is only built at a release, so this is decided in the
-// browser. ThemeSelect.astro resolves Auto the same way.
+// Starlight's ThemeProvider, plus the seasons of the site: before the page is painted, its inline script decides from
+// a table of seasons whether one is active (by the visitor's date, or `?season=<name>` to preview it) and marks it on
+// <html>: `data-season`, the phase in `data-season-phase` (winter: christmas, newyear), the key under which the
+// visitor's switch of that season is stored in `data-season-key`, and `data-decorations="off"` when that switch is off.
+// During a season it shows the season's favicon and starts in the dark theme unless the visitor picked the light or the
+// dark theme. The site is only built at a release, so this is decided in the browser. ThemeSelect.astro resolves Auto
+// the same way.
 import { Icon } from "@astrojs/starlight/components";
 ---
 
@@ -12,13 +13,30 @@ import { Icon } from "@astrojs/starlight/components";
 <script is:inline>
   window.StarlightThemeProvider = (() => {
     const root = document.documentElement;
-    const today = new Date();
-    const month = today.getMonth();
-    const day = today.getDate();
-    const inSeason =
-      (month === 9 && day >= 20) ||
-      (month === 10 && day <= 2) ||
-      new URLSearchParams(location.search).get("season") === "halloween";
+    // first and last day as [month, day] (months from 0), the phases from their first day on, the favicon, the key of
+    // the switch, and the names that preview the season (`?season=<name>`) with the phase they select
+    const SEASONS = [
+      {
+        name: "halloween",
+        from: [9, 20],
+        to: [10, 2],
+        favicon: "/halloween-favicon.svg",
+        key: "robotcode-spooky",
+        previews: { halloween: "" },
+      },
+      {
+        name: "winter",
+        from: [11, 1],
+        to: [0, 6],
+        phases: [
+          ["christmas", [11, 1]],
+          ["newyear", [11, 27]],
+        ],
+        favicon: "/winter-favicon.svg",
+        key: "robotcode-festive",
+        previews: { christmas: "christmas", newyear: "newyear" },
+      },
+    ];
     const read = (key) => {
       try {
         return localStorage.getItem(key);
@@ -26,17 +44,33 @@ import { Icon } from "@astrojs/starlight/components";
         return null;
       }
     };
+    const today = new Date();
+    // the day within a season that starts in month `start`, counted across the turn of the year
+    const day = (start, [month, date]) => ((month - start + 12) % 12) * 31 + date;
+    const preview = new URLSearchParams(location.search).get("season");
+    let season = SEASONS.find((s) => preview !== null && Object.hasOwn(s.previews, preview));
+    let phase = season ? season.previews[preview] : "";
+    if (!season) {
+      season = SEASONS.find((s) => {
+        const now = day(s.from[0], [today.getMonth(), today.getDate()]);
+        return day(s.from[0], s.from) <= now && now <= day(s.from[0], s.to);
+      });
+      const now = season && day(season.from[0], [today.getMonth(), today.getDate()]);
+      for (const [name, from] of season?.phases ?? []) if (day(season.from[0], from) <= now) phase = name;
+    }
     const storedTheme = read("starlight-theme");
-    if (inSeason) {
-      root.dataset.season = "halloween";
-      if (read("robotcode-spooky") === "off") root.dataset.spooky = "off";
+    if (season) {
+      root.dataset.season = season.name;
+      if (phase) root.dataset.seasonPhase = phase;
+      root.dataset.seasonKey = season.key;
+      if (read(season.key) === "off") root.dataset.decorations = "off";
       for (const link of document.querySelectorAll('link[rel~="icon"]')) {
-        link.href = "/halloween-favicon.svg";
+        link.href = season.favicon;
         link.type = "image/svg+xml";
       }
     }
     const theme =
-      storedTheme || (inSeason ? "dark" : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      storedTheme || (season ? "dark" : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     root.dataset.theme = theme === "light" ? "light" : "dark";
     return {
       updatePickers(theme = storedTheme || "auto") {

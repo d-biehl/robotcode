@@ -62,7 +62,7 @@ export function bats(): Part {
     const target = e.target as HTMLElement | null;
     if (target?.closest("input, textarea, [contenteditable]") || e.key.length !== 1) return;
     typed = (typed + e.key.toLowerCase()).slice(-3);
-    if (typed === "boo" && document.documentElement.dataset.spooky !== "off") {
+    if (typed === "boo" && document.documentElement.dataset.decorations !== "off") {
       send(true);
       next = performance.now() + rand(14000, 26000);
     }

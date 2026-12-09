@@ -1,17 +1,20 @@
 ---
-// The Halloween season on the pages that it decorates, the home page and the news pages: the loader of the decorations
-// and the "Spooky mode" switch. The decorations are imported only when the season is active (`data-season`, set by
-// ThemeProvider.astro) and Spooky mode is on. The switch floats next to the pumpkin and stays there while the
-// decorations are off, so it is not part of them; for the same reason the loader chooses the pumpkin's corner
-// (`data-pumpkin-corner`), which the pumpkin and the switch share. A sound switch and a music switch sit beside it;
-// sound and music are on until the visitor turns them off, and browsers start them with the first click or key press.
+// The seasons of the site on the pages that they decorate, the home page and the news pages: the switch of the active
+// season ("Spooky mode" in Halloween, "Festive mode" in winter), the sound and music switches beside it, and the
+// loader that imports the season's decorations only while the season is active (`data-season`, set by
+// ThemeProvider.astro) and its switch is on. The switches stay while the decorations are off, so they are not part of
+// them. The season is only known in the browser, so both switch variants are rendered and CSS shows the active one;
+// every choice is stored under the key of the active season (`data-season-key`). In Halloween the switches float next
+// to the pumpkin, in a corner that the loader chooses (`data-pumpkin-corner`); in winter they sit in the lower left
+// corner. Sound and music are on until the visitor turns them off; browsers start them with the first click or key
+// press.
 const path = Astro.url.pathname;
 const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/") ? "news" : "";
 ---
 
 <div class="rc-season" data-season-page={page}>
   <div class="rc-spooky-dock">
-    <button type="button" class="rc-spooky" aria-pressed="true">
+    <button type="button" class="rc-spooky rc-spooky-ghost" aria-pressed="true">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M5 11.5C5 7 8 3.5 12 3.5S19 7 19 11.5V20l-2-1.6-2.3 1.6-2.7-1.6-2.7 1.6L7 18.4 5 20z"
@@ -21,6 +24,20 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
         <circle cx="14.4" cy="10.5" r="1.3" fill="var(--sl-color-bg)"></circle>
       </svg>
       Spooky mode
+      <span class="rc-spooky-state" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="rc-spooky rc-festive" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5M9.6 3.6 12 5.6l2.4-2M9.6 20.4 12 18.4l2.4 2M3.3 10.1l3.1-.6-1-2.9M20.7 13.9l-3.1.6 1 2.9M3.3 13.9l3.1.6-1 2.9M20.7 10.1l-3.1-.6 1-2.9"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        ></path>
+      </svg>
+      Festive mode
       <span class="rc-spooky-state" aria-hidden="true"></span>
     </button>
     {
@@ -71,53 +88,60 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
   // out of the footer, which Starlight puts in the stacking context of the content: at the end of the page the switches
   // lie above the sidebar and the decorations
   if (season) document.body.append(season);
-  const button = document.querySelector<HTMLButtonElement>(".rc-spooky");
+  const name = root.dataset.season;
+  const key = root.dataset.seasonKey ?? "";
+  const button = document.querySelector<HTMLButtonElement>(name === "winter" ? ".rc-festive" : ".rc-spooky-ghost");
   const sound = document.querySelector<HTMLButtonElement>(".rc-sound:not(.rc-music)");
   const music = document.querySelector<HTMLButtonElement>(".rc-music");
-  const spookyOn = () => root.dataset.spooky !== "off";
+  const decorationsOn = () => root.dataset.decorations !== "off";
 
   async function start() {
-    if (root.dataset.season === undefined || !spookyOn() || !page) return;
-    const { startHalloween } = await import("./halloween/main");
-    startHalloween(page);
+    if (name === undefined || !decorationsOn() || !page) return;
+    if (name === "halloween") {
+      const { startHalloween } = await import("./halloween/main");
+      startHalloween(page);
+    } else if (name === "winter") {
+      const { startWinter } = await import("./winter/main");
+      startWinter(page);
+    }
   }
 
-  if (root.dataset.season !== undefined && page) root.dataset.pumpkinCorner = Math.random() < 0.5 ? "left" : "right";
-  button?.setAttribute("aria-pressed", String(spookyOn()));
+  if (name === "halloween" && page) root.dataset.pumpkinCorner = Math.random() < 0.5 ? "left" : "right";
+  button?.setAttribute("aria-pressed", String(decorationsOn()));
   button?.addEventListener("click", () => {
-    const on = !spookyOn();
-    if (on) delete root.dataset.spooky;
-    else root.dataset.spooky = "off";
+    const on = !decorationsOn();
+    if (on) delete root.dataset.decorations;
+    else root.dataset.decorations = "off";
     try {
-      localStorage.setItem("robotcode-spooky", on ? "on" : "off");
+      localStorage.setItem(key, on ? "on" : "off");
     } catch {
       // the switch applies to this page only
     }
     button.setAttribute("aria-pressed", String(on));
-    document.dispatchEvent(new CustomEvent("rc-spooky", { detail: on }));
+    document.dispatchEvent(new CustomEvent("rc-decorations", { detail: on }));
     if (on) start();
   });
 
-  // sound and music are on until the visitor turns them off, and the choices are remembered; the speaker switches all
-  // sound, the music switch the music within it (with the speaker off it turns both on); the decorations make their
-  // sounds while `data-sound` is set and play the music box while `data-music` is set
-  if (sound && music) {
-    const stored = (key: string) => {
+  // sound and music are on until the visitor turns them off, and the choices are remembered per season; the speaker
+  // switches all sound, the music switch the music within it (with the speaker off it turns both on); the decorations
+  // make their sounds while `data-sound` is set and play the music box while `data-music` is set
+  if (sound && music && key) {
+    const stored = (name: string) => {
       try {
-        return localStorage.getItem(key);
+        return localStorage.getItem(name);
       } catch {
         return null;
       }
     };
-    const store = (key: string, on: boolean) => {
+    const store = (name: string, on: boolean) => {
       try {
-        localStorage.setItem(key, on ? "on" : "off");
+        localStorage.setItem(name, on ? "on" : "off");
       } catch {
         // the switch applies to this page only
       }
     };
-    let soundOn = stored("robotcode-spooky-sound") !== "off";
-    let musicOn = stored("robotcode-spooky-music") !== "off";
+    let soundOn = stored(`${key}-sound`) !== "off";
+    let musicOn = stored(`${key}-music`) !== "off";
     const apply = (event: string) => {
       if (soundOn) root.dataset.sound = "on";
       else delete root.dataset.sound;
@@ -130,14 +154,14 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
     apply("");
     sound.addEventListener("click", () => {
       soundOn = !soundOn;
-      store("robotcode-spooky-sound", soundOn);
+      store(`${key}-sound`, soundOn);
       apply("rc-sound");
     });
     music.addEventListener("click", () => {
       musicOn = !soundOn || !musicOn;
       soundOn = true;
-      store("robotcode-spooky-sound", true);
-      store("robotcode-spooky-music", musicOn);
+      store(`${key}-sound`, true);
+      store(`${key}-music`, musicOn);
       apply("rc-music");
     });
   }
@@ -149,9 +173,26 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
     display: none;
   }
 
-  /* only on the pages with decorations, during the season */
+  /* only on the pages with decorations, during a season */
   :root[data-season] .rc-season:not([data-season-page=""]) {
     display: block;
+  }
+
+  /* the switch of the active season */
+  :root:not([data-season="halloween"]) .rc-spooky-ghost,
+  :root:not([data-season="winter"]) .rc-festive {
+    display: none;
+  }
+
+  /* winter: in the lower left corner, above the snowdrift, without floating */
+  :root[data-season="winter"] .rc-spooky-dock {
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    animation: none;
+  }
+
+  :root[data-season="winter"] .rc-sound-hint {
+    left: 0;
   }
 
   /* the switches: next to the pumpkin, on the side towards the middle of the window; in the corner itself while the
@@ -196,28 +237,28 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
     right: calc(136px + env(safe-area-inset-right, 0px));
   }
 
-  :root[data-spooky="off"][data-pumpkin-corner="left"] .rc-spooky-dock {
+  :root[data-decorations="off"][data-pumpkin-corner="left"] .rc-spooky-dock {
     left: calc(14px + env(safe-area-inset-left, 0px));
   }
 
-  :root[data-spooky="off"][data-pumpkin-corner="right"] .rc-spooky-dock {
+  :root[data-decorations="off"][data-pumpkin-corner="right"] .rc-spooky-dock {
     right: calc(14px + env(safe-area-inset-right, 0px));
   }
 
-  :root[data-spooky="off"] .rc-spooky-dock {
+  :root[data-decorations="off"] .rc-spooky-dock {
     animation: none;
   }
 
-  :root[data-spooky="off"] .rc-sound {
+  :root[data-decorations="off"] .rc-sound {
     display: none;
   }
 
   @media (max-width: 50em) {
-    :root[data-pumpkin-corner="left"]:not([data-spooky="off"]) .rc-spooky-dock {
+    :root[data-pumpkin-corner="left"]:not([data-decorations="off"]) .rc-spooky-dock {
       left: calc(96px + env(safe-area-inset-left, 0px));
     }
 
-    :root[data-pumpkin-corner="right"]:not([data-spooky="off"]) .rc-spooky-dock {
+    :root[data-pumpkin-corner="right"]:not([data-decorations="off"]) .rc-spooky-dock {
       right: calc(96px + env(safe-area-inset-right, 0px));
     }
   }
@@ -260,7 +301,7 @@ const page = path === "/" ? "home" : path === "/news" || path.startsWith("/news/
     animation: rc-sound-hint 2.4s ease-in-out infinite;
   }
 
-  :root[data-sound-waiting]:not([data-spooky="off"]) .rc-sound-hint {
+  :root[data-sound-waiting]:not([data-decorations="off"]) .rc-sound-hint {
     display: block;
   }
 

@@ -18,8 +18,9 @@ const PICTURES = [
   { file: "robotcode-playmo.png", alt: "RobotCode Playmobil" },
   { file: "robotcode-rise.png", alt: "Rise of the RobotCode" },
 ];
-// Pictures of the seasons of the site (ThemeProvider.astro) lie in a folder named after the season below
-// src/assets/hero/; while a season is active the gallery shows only its pictures, otherwise none of them. A picture
+// Pictures of the seasons of the site (ThemeProvider.astro) lie in a folder named after the season, or after its phase
+// (winter: christmas, newyear), below src/assets/hero/; while it is active the gallery shows only its pictures,
+// otherwise none of them. A picture
 // whose name ends in `_moon` shows a moon of its own, so the decorations leave theirs out while it is shown. Their alt
 // texts, by path; a picture without one still shows, with a general alt text.
 const SEASON_ALTS: Record<string, string> = {
@@ -45,6 +46,29 @@ const SEASON_ALTS: Record<string, string> = {
   "halloween/26_A_QUIET_PIPELINE.png": "A Quiet Pipeline: RobotCode holding a finger to its mouth before a monster of failed builds, after A Quiet Place",
   "halloween/27_FINAL_ASSERTION.png": "Final Assertion: RobotCode stopping a row of falling CI dominoes, after Final Destination",
   "halloween/28_A_NIGHTMARE_ON_CI_STREET_moon.png": "A Nightmare on CI Street: RobotCode in bed under a claw of error messages, after A Nightmare on Elm Street",
+  "christmas/01_Roam_Alone_Lost_in_Config.png": "Roam Alone: Lost in Config: RobotCode with a suitcase and a robot.toml scroll before a giant Christmas tree in the city, after Home Alone 2",
+  "christmas/02_Debug_Hard.png": "Debug Hard: RobotCode crawling through an air duct with a flashlight above an office Christmas party, after Die Hard",
+  "christmas/03_Debug_Actually.png": "Debug Actually: RobotCode at a snowy doorstep holding a card that says your tests are perfect, after Love Actually",
+  "christmas/04_How_the_Flake_Stole_Christmas_moon.png": "How the Flake Stole Christmas: RobotCode with a lantern catching a bug that steals a sack of green builds, after How the Grinch Stole Christmas",
+  "christmas/05_Its_a_Wonderful_Suite_moon.png": "It's a Wonderful Suite: RobotCode on a snowy bridge in a small town at night, after It's a Wonderful Life",
+  "christmas/06_The_Pipeline_Express_moon.png": "The Pipeline Express: RobotCode as the conductor of a steam train through a snowy forest at night, after The Polar Express",
+  "christmas/07_The_Nightmare_Before_Release_moon.png": "The Nightmare Before Release: RobotCode on a spiral hill under a full moon above pumpkins and presents, after The Nightmare Before Christmas",
+  "christmas/08_Miracle_on_Main.png": "Miracle on Main: RobotCode in a Santa coat on a parade float under balloons shaped like check marks, after Miracle on 34th Street",
+  "christmas/09_A_Christmas_Log_moon.png": "A Christmas Log: RobotCode in a nightgown with a candle among ghosts holding test results, after A Christmas Carol",
+  "christmas/10_National_Lintpoons_Christmas_Vacation_moon.png": "National Lintpoon's Christmas Vacation: RobotCode tangled in Christmas lights on the roof of a glowing house, after National Lampoon's Christmas Vacation",
+  "christmas/11_Jingle_All_the_Build.png": "Jingle All the Build: RobotCode racing through a toy store with a gift box labelled green build, after Jingle All the Way",
+  "christmas/12_Self-Test.png": "Self-Test: RobotCode in an elf costume holding a snowball in a snowy city street, after Elf",
+  "christmas/13_Green_Christmas.png": "Green Christmas: RobotCode in a tuxedo singing on a stage before a curtain of green check marks, after White Christmas",
+  "christmas/14_The_Snowbot_moon.png": "The Snowbot: RobotCode flying hand in hand with a snowman robot over a snowy town at night, after The Snowman",
+  "newyear/15_Auld_Lang_Suite.png": "Auld Lang Suite: RobotCode raising an oil can in a ballroom at midnight, after the song Auld Lang Syne",
+  "newyear/16_New_Release_Eve.png": "New Release Eve: RobotCode cheering on a stage as a glowing ball with its face drops at midnight, after New Year's Eve",
+  "newyear/17_Back_to_the_Suite.png": "Back to the Suite: RobotCode holding a cable to a clock tower struck by lightning at a minute to midnight, after Back to the Future",
+  "newyear/18_Strange_Fails.png": "Strange Fails: RobotCode with data goggles before a wall of test results on a neon New Year's Eve, after Strange Days",
+  "newyear/19_When_Suite_Met_CI.png": "When Suite Met CI: RobotCode toasting with a server rack robot at a New Year's Eve party, after When Harry Met Sally",
+  "newyear/20_The_Pipeline_Adventure.png": "The Pipeline Adventure: RobotCode climbing with a flashlight through an upside-down ballroom of a ship, after The Poseidon Adventure",
+  "newyear/21_Tracing_Places.png": "Tracing Places: RobotCode with a monocle and a magnifying glass at a party in a train carriage, after Trading Places",
+  "newyear/22_Robot_Joness_Diary.png": "Robot Jones's Diary: RobotCode in pajamas writing New Year's resolutions on a sofa, after Bridget Jones's Diary",
+  "newyear/23_2027_A_Suite_Odyssey.png": "2027: A Suite Odyssey: RobotCode before a black monolith in the snow under a starry sky with fireworks, after 2001: A Space Odyssey",
 };
 const SUBLINES = [
   "Robot Framework testing — same intelligence in your editor, on the command line, and in your CI pipeline. From your first keyword to enterprise scale.",
@@ -149,10 +173,10 @@ const newsDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
             (() => {
               const img = document.currentScript.previousElementSibling;
               const gallery = img.closest("rc-hero-gallery");
-              // during a season with Spooky mode on only its pictures, if it has any, otherwise only the usual ones; a
-              // random one first; all pictures stay at hand, because Spooky mode can switch between them
+              // during a season (or its phase) with its switch on only its pictures, if it has any, otherwise only the
+              // usual ones; a random one first; all pictures stay at hand, because the switch can change between them
               const root = document.documentElement;
-              const season = root.dataset.spooky === "off" ? undefined : root.dataset.season;
+              const season = root.dataset.decorations === "off" ? undefined : (root.dataset.seasonPhase ?? root.dataset.season);
               const all = JSON.parse(gallery.dataset.pictures);
               const own = season ? all.filter((p) => p.season === season) : [];
               const pictures = own.length ? own : all.filter((p) => !p.season);
@@ -254,18 +278,18 @@ const newsDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
       this.addEventListener("pointerenter", () => (this.#hovered = true));
       this.addEventListener("pointerleave", () => (this.#hovered = false));
 
-      // Spooky mode switches between the pictures of the season and the usual ones (Halloween.astro)
-      document.addEventListener("rc-spooky", () => this.#choosePictures());
+      // the switch of the season changes between its pictures and the usual ones (Season.astro)
+      document.addEventListener("rc-decorations", () => this.#choosePictures());
 
       // The inline script next to the picture has chosen it already.
       this.#show(Number(this.dataset.index ?? 0));
     }
 
-    // the same choice as the inline script, again: the season's pictures with Spooky mode on, otherwise the usual ones
+    // the same choice as the inline script, again: the season's pictures with its switch on, otherwise the usual ones
     #choosePictures() {
       const all: Picture[] = JSON.parse(this.dataset.allPictures ?? "[]");
       const root = document.documentElement;
-      const season = root.dataset.spooky === "off" ? undefined : root.dataset.season;
+      const season = root.dataset.decorations === "off" ? undefined : (root.dataset.seasonPhase ?? root.dataset.season);
       const own = season ? all.filter((p) => p.season === season) : [];
       this.#pictures = own.length ? own : all.filter((p) => !p.season);
       this.#show(Math.floor(Math.random() * this.#pictures.length));
@@ -668,20 +692,20 @@ const newsDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
     filter: drop-shadow(0 1.5rem 2.5rem var(--rc-shadow));
   }
 
-  /* During a season (ThemeProvider.astro sets `data-season`) with Spooky mode on, the gallery shows the season's
+  /* During a season (ThemeProvider.astro sets `data-season`) with its switch on, the gallery shows the season's
      posters, which carry the subline themselves: they get half of the hero and are shown larger, so that their text can
      be read, and the subline is left out. */
-  :root[data-season]:not([data-spooky="off"]) .rc-hero rc-hero-gallery .rc-picture img {
+  :root[data-season]:not([data-decorations="off"]) .rc-hero rc-hero-gallery .rc-picture img {
     max-height: 38rem;
   }
 
   @media (min-width: 50rem) {
-    :root[data-season]:not([data-spooky="off"]) .rc-hero {
+    :root[data-season]:not([data-decorations="off"]) .rc-hero {
       grid-template-columns: 1fr 1fr;
     }
   }
 
-  :root[data-season]:not([data-spooky="off"]) .rc-hero .rc-subline {
+  :root[data-season]:not([data-decorations="off"]) .rc-hero .rc-subline {
     display: none;
   }
 

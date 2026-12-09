@@ -1,8 +1,8 @@
 ---
-// Starlight's Footer plus the license line of the site and the loader of the Halloween season (its switch floats next
-// to the pumpkin, not in the footer).
+// Starlight's Footer plus the license line of the site and the switches and loader of the seasons (Season.astro;
+// the switches float at the bottom of the window, not in the footer).
 import Default from "@astrojs/starlight/components/Footer.astro";
-import Halloween from "./season/Halloween.astro";
+import Season from "./season/Season.astro";
 ---
 
 <Default><slot /></Default>
@@ -10,7 +10,7 @@ import Halloween from "./season/Halloween.astro";
   Released under the <a href="https://github.com/robotcodedev/robotcode/blob/main/LICENSE.txt">Apache-2.0</a>.
   Copyright © 2022-present <a href="https://github.com/d-biehl">Daniel Biehl</a>
 </p>
-<Halloween />
+<Season />
 
 <style>
   .rc-license {

@@ -1,0 +1,608 @@
+/* The winter decorations (main.ts). Colors for the dark theme, the season's default, and the light theme; every
+   decoration is hidden while Festive mode is off. */
+:root {
+  --wt-sky-a: #07122a;
+  --wt-sky-b: #0c1930;
+  --wt-star: #f3f6ff;
+  --wt-meteor: rgb(235 242 255);
+  --wt-meteor-glow: rgb(200 220 255 / 45%);
+  --wt-moon: #f3f5fa;
+  --wt-moon-edge: #d3dbe8;
+  --wt-moon-shade: rgb(165 178 200 / 50%);
+  --wt-moon-glow: rgb(215 228 255 / 40%);
+  --wt-moon-halo: rgb(200 220 255 / 14%);
+  --wt-snow: #f4f8fb;
+  --wt-snow-shade: #a9bccc;
+  --wt-snow-edge: rgb(255 255 255 / 0%);
+  --wt-rim: rgb(255 255 255 / 30%);
+  --wt-wire: #1d3528;
+  --wt-socket: #6d8a78;
+  --wt-fir-a: #1f6a44;
+  --wt-fir-b: #2f8a58;
+  --wt-fir-wood: #4a3524;
+  --wt-thread: rgb(220 228 235 / 55%);
+  --wt-gold: #e0ad2e;
+}
+
+:root[data-theme="light"] {
+  --wt-sky-a: #c9dcee;
+  --wt-sky-b: #e2edf6;
+  --wt-meteor: rgb(70 105 160);
+  --wt-meteor-glow: rgb(70 105 160 / 35%);
+  --wt-moon-glow: rgb(160 185 225 / 45%);
+  --wt-moon-halo: rgb(160 185 225 / 18%);
+  --wt-snow: #ffffff;
+  --wt-snow-shade: #c3d3e0;
+  --wt-snow-edge: rgb(105 135 165 / 65%);
+  --wt-rim: rgb(0 0 0 / 22%);
+  --wt-wire: #2d4a39;
+  --wt-socket: #55705f;
+  --wt-fir-a: #1d5a3b;
+  --wt-fir-b: #2e7b50;
+  --wt-thread: rgb(90 100 110 / 70%);
+}
+
+:root[data-decorations="off"] .rc-winter {
+  display: none !important;
+}
+
+/* The snow: the far flakes and the fireworks in the night sky, behind the page content; the near flakes, the drift and
+   the creatures in front of it but below Starlight's header (z-index 10); the snow that lies on things in a layer over
+   the page. */
+.rc-wt-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.rc-wt-snow-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* at the top of a news page the sky fades into the page, and so do its flakes and bursts */
+.rc-wt-sky-news .rc-wt-snow-back {
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+
+.rc-wt-snow-front {
+  z-index: 9;
+}
+
+.rc-wt-caps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.rc-wt-cap {
+  position: absolute;
+  pointer-events: none;
+}
+
+.rc-wt-drift {
+  position: fixed;
+  left: 0;
+  z-index: 9;
+}
+
+/* the night sky, behind the hero's content or along the top of a news page */
+.rc-wt-sky {
+  position: absolute;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--wt-sky-a) 0%, var(--wt-sky-b) 42%, transparent 100%);
+}
+
+.rc-wt-sky-news {
+  top: 0;
+  height: 17rem;
+}
+
+.rc-wt-stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rc-wt-stars circle {
+  fill: var(--wt-star);
+}
+
+:root[data-theme="light"] .rc-wt-stars {
+  display: none;
+}
+
+.rc-wt-moon {
+  position: absolute;
+  width: 108px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 40%, var(--wt-moon-shade) 0 6%, transparent 11%),
+    radial-gradient(circle at 63% 62%, var(--wt-moon-shade) 0 5%, transparent 9%),
+    radial-gradient(circle at 56% 27%, var(--wt-moon-shade) 0 3%, transparent 6%),
+    radial-gradient(circle at 26% 66%, var(--wt-moon-shade) 0 3%, transparent 6%),
+    radial-gradient(circle at 40% 38%, var(--wt-moon) 0 55%, var(--wt-moon-edge) 100%);
+  box-shadow:
+    0 0 40px 8px var(--wt-moon-glow),
+    0 0 140px 50px var(--wt-moon-halo);
+  transition: opacity 0.8s;
+}
+
+.rc-wt-sky-news .rc-wt-moon {
+  width: 84px;
+}
+
+/* a poster with a moon of its own: the moon of the sky fades out */
+rc-hero-gallery[data-picture-moon] .rc-wt-moon {
+  opacity: 0;
+}
+
+.rc-wt-meteor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 150px;
+  height: 2px;
+  border-radius: 2px;
+  transform-origin: 100% 50%;
+  background: linear-gradient(90deg, transparent, var(--wt-meteor));
+  box-shadow: 0 0 6px var(--wt-meteor-glow);
+  opacity: 0;
+}
+
+/* a found present: a tip in a bubble; and what Santa and the elves say */
+.rc-wt-treat {
+  position: fixed;
+  z-index: 30;
+  max-width: min(20rem, calc(100vw - 32px));
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--sl-color-text-accent);
+  border-radius: 0.75rem;
+  background: var(--sl-color-bg-nav);
+  box-shadow: 0 0.8rem 2rem rgb(0 0 0 / 35%);
+  color: var(--sl-color-white);
+  font-size: var(--sl-text-sm);
+  line-height: 1.45;
+  transition:
+    opacity 0.4s,
+    transform 0.4s;
+}
+
+.rc-wt-treat strong {
+  margin-inline-end: 0.3rem;
+  color: var(--sl-color-text-accent);
+}
+
+.rc-wt-say {
+  position: fixed;
+  z-index: 30;
+  padding: 0.2rem 0.75rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 999px;
+  background: var(--sl-color-bg-nav);
+  box-shadow: 0 0.5rem 1.4rem rgb(0 0 0 / 30%);
+  color: var(--sl-color-white);
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    opacity 0.4s,
+    transform 0.4s;
+}
+
+.rc-wt-treat.rc-wt-out,
+.rc-wt-say.rc-wt-out {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* the title of a news page in ice blue like the home page's (custom.css), so that the snow on its letters shows; only
+   there, as this file also reaches the guides */
+:root[data-season="winter"]:not([data-decorations="off"]):has([data-season-page="news"]) main h1#_top {
+  background: linear-gradient(180deg, #a9e4ee 0%, #4fb6c8 55%, #1f8fa3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:root[data-season="winter"][data-theme="light"]:not([data-decorations="off"]):has([data-season-page="news"]) main h1#_top {
+  background: linear-gradient(180deg, #1f8fa3 0%, #0b5f70 60%, #063b43 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+/* on a narrow window the text of the hero starts right below the header: room above it for the lights and the branch */
+@media (width < 50rem) {
+  :root[data-season="winter"]:not([data-decorations="off"]) .rc-hero {
+    padding-top: 4.5rem;
+  }
+}
+
+/* the title of a news page starts right below the header or the bar of the table of contents: room above it for the
+   lights */
+:root[data-season="winter"]:not([data-decorations="off"]):has([data-season-page="news"]) .content-panel:has(h1#_top) {
+  padding-top: 3.5rem;
+}
+
+@media (width < 50rem) {
+  :root[data-season="winter"]:not([data-decorations="off"]):has([data-season-page="news"]) .content-panel:has(h1#_top) {
+    padding-top: 4.5rem;
+  }
+}
+
+/* the layer along the top of the page for the fairy lights and the fir branch: in the hero above its content, on a
+   news page at the top of the body, above the table of contents; both below Starlight's header */
+.rc-wt-top {
+  position: absolute;
+  z-index: 2;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rc-wt-top-news {
+  z-index: 9;
+}
+
+.rc-wt-lights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 70px;
+  overflow: visible;
+}
+
+.rc-wt-wire {
+  fill: none;
+  stroke: var(--wt-wire);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.rc-wt-socket {
+  fill: var(--wt-socket);
+}
+
+/* fir branches with ornaments: in the top right corner of the window, and in the top left corner of the first band */
+.rc-wt-branch {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rc-wt-branch-corner {
+  top: 0;
+  right: 0;
+  width: 330px;
+  height: 260px;
+}
+
+.rc-wt-branch-band {
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 220px;
+  height: 190px;
+}
+
+@media (max-width: 50em) {
+  .rc-wt-branch-corner {
+    width: 200px;
+    height: 170px;
+  }
+}
+
+.rc-wt-wood {
+  fill: none;
+  stroke: var(--wt-fir-wood);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.rc-wt-needles-a {
+  fill: none;
+  stroke: var(--wt-fir-a);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.rc-wt-needles-b {
+  fill: none;
+  stroke: var(--wt-fir-b);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.rc-wt-snowy {
+  fill: var(--wt-snow);
+  stroke: var(--wt-snow-edge);
+  stroke-width: 0.6;
+}
+
+.rc-wt-ornament {
+  cursor: pointer;
+  pointer-events: visiblePainted;
+}
+
+.rc-wt-thread {
+  stroke: var(--wt-thread);
+  stroke-width: 0.9;
+}
+
+.rc-wt-cap-ring {
+  fill: var(--wt-gold);
+  stroke: rgb(0 0 0 / 25%);
+  stroke-width: 0.5;
+}
+
+.rc-wt-hook {
+  fill: none;
+  stroke: var(--wt-gold);
+  stroke-width: 1;
+}
+
+/* Santa, the walking elves and the items in the drift: a fixed layer over the window, below Starlight's header; only
+   what can be clicked takes the pointer */
+.rc-wt-actors {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rc-wt-clickable {
+  cursor: pointer;
+  pointer-events: visiblePainted;
+}
+
+.rc-wt-hitbox {
+  fill: transparent;
+  pointer-events: all;
+}
+
+/* the workshop: the presents hide below the block, the elf works above it */
+.rc-wt-peek-host {
+  position: relative;
+  z-index: 1;
+}
+
+.rc-wt-workshop {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rc-wt-workshop-back {
+  z-index: 0;
+}
+
+.rc-wt-workshop-front {
+  z-index: 2;
+}
+
+.rc-wt-zz {
+  fill: var(--sl-color-gray-2);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* the elves: robots with the Robot Framework face, a red cap and a green tunic */
+.rc-wt-leg {
+  fill: none;
+  stroke: #4a3426;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.rc-wt-boot {
+  fill: #2b1d14;
+}
+
+.rc-wt-tunic {
+  fill: #2f7d4f;
+  stroke: var(--wt-rim);
+  stroke-width: 0.6;
+}
+
+.rc-wt-belt {
+  fill: #3b2a1a;
+}
+
+.rc-wt-buckle {
+  fill: var(--wt-gold);
+}
+
+.rc-wt-arm {
+  fill: none;
+  stroke: #2f7d4f;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+.rc-wt-arm-back {
+  stroke: #25643f;
+}
+
+.rc-wt-hand {
+  fill: #9fb0bb;
+}
+
+.rc-wt-neck {
+  fill: #6d7f8a;
+}
+
+.rc-wt-plate {
+  fill: #e4f3ea;
+  stroke: var(--wt-rim);
+  stroke-width: 1;
+}
+
+.rc-wt-face {
+  fill: #0e3f2f;
+}
+
+.rc-wt-hat,
+.rc-wt-coat {
+  fill: #c8102e;
+  stroke: var(--wt-rim);
+  stroke-width: 0.6;
+}
+
+.rc-wt-fur {
+  fill: #ffffff;
+  stroke: var(--wt-rim);
+  stroke-width: 0.5;
+}
+
+/* Santa's sleigh and the reindeer */
+.rc-wt-deer {
+  fill: #9a6840;
+  stroke: var(--wt-rim);
+  stroke-width: 0.6;
+}
+
+:root[data-theme="light"] .rc-wt-deer {
+  fill: #8a5a35;
+}
+
+.rc-wt-deer-belly {
+  fill: #caa073;
+}
+
+.rc-wt-deer-leg {
+  fill: none;
+  stroke: #9a6840;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.rc-wt-antler {
+  fill: none;
+  stroke: #7a5230;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rc-wt-deer-tail {
+  fill: none;
+  stroke: #f3e7d6;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.rc-wt-harness {
+  fill: none;
+  stroke: #a3172a;
+  stroke-width: 2;
+}
+
+.rc-wt-reins {
+  fill: none;
+  stroke: #5a2f1a;
+  stroke-width: 1;
+}
+
+.rc-wt-runner {
+  fill: none;
+  stroke: var(--wt-gold);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.rc-wt-sleigh {
+  fill: #b5122b;
+  stroke: var(--wt-rim);
+  stroke-width: 0.8;
+}
+
+.rc-wt-sleigh-trim {
+  fill: none;
+  stroke: var(--wt-gold);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.rc-wt-sack {
+  fill: #8b6a45;
+  stroke: var(--wt-rim);
+  stroke-width: 0.6;
+}
+
+.rc-wt-sleeve {
+  fill: none;
+  stroke: #c8102e;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+
+/* the snow in front of a present or charm in the drift */
+.rc-wt-mound {
+  fill: var(--wt-snow);
+  stroke: var(--wt-snow-edge);
+  stroke-width: 0.8;
+}
+
+/* New Year's Eve: the countdown under the lights; the last ten seconds and the new year big in the middle */
+.rc-wt-countdown {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  padding: 0.15rem 0.85rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--sl-color-text-accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sl-color-bg-nav) 85%, transparent);
+  color: var(--sl-color-text-accent);
+  font-size: var(--sl-text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc-wt-bigcount {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  display: grid;
+  place-items: center;
+  color: #e9b949;
+  font-size: min(32vw, 15rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-shadow: 0 0 30px rgb(233 185 73 / 55%);
+  pointer-events: none;
+}
+
+:root[data-theme="light"] .rc-wt-bigcount {
+  color: #8a6100;
+  text-shadow: 0 0 24px rgb(138 97 0 / 35%);
+}
+
+.rc-wt-bigcount.rc-wt-happy {
+  font-size: min(12vw, 7rem);
+}
+
+.rc-wt-countdown[hidden],
+.rc-wt-bigcount[hidden] {
+  display: none;
+}

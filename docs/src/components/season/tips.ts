@@ -1,4 +1,4 @@
-// The tips that clicked creatures leave as treats. Every tip must be true for the RobotCode release the site
+// The tips that the decorations of a season give as treats. Every tip must be true for the RobotCode release the site
 // documents: check each one against reference/cli.md and the robot.toml reference before it goes in.
 export const TIPS = [
   "`robotcode discover tests` lists every test of your project without running it.",
@@ -10,3 +10,21 @@ export const TIPS = [
   "Profiles whose names start with `_` stay out of the profile lists.",
   "A profile can build on other profiles with `inherits` in `robot.toml`.",
 ];
+
+let tipAt = Math.floor(Math.random() * TIPS.length);
+
+// the next tip, in turn from a random start
+export function nextTip(): string {
+  tipAt = (tipAt + 1) % TIPS.length;
+  return TIPS[tipAt];
+}
+
+// `code` in backticks becomes <code>
+export function renderTip(tip: string): Node[] {
+  return tip.split("`").map((part, i) => {
+    if (i % 2 === 0) return document.createTextNode(part);
+    const code = document.createElement("code");
+    code.textContent = part;
+    return code;
+  });
+}

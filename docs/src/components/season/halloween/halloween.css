@@ -67,7 +67,7 @@
   --hw-sac-line: rgb(96 86 66 / 55%);
 }
 
-:root[data-spooky="off"] .rc-halloween {
+:root[data-decorations="off"] .rc-halloween {
   display: none !important;
 }
 

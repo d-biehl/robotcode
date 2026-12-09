@@ -55,7 +55,7 @@
 
 /* In the season with Spooky mode on, the title of the home page is full of blood, with room below it for the blood that
    runs down from the letters (season/halloween/blood.ts, which paints its drips with the same gradient). */
-:root[data-season="halloween"]:not([data-spooky="off"]) .rc-hero h1 {
+:root[data-season="halloween"]:not([data-decorations="off"]) .rc-hero h1 {
   margin-bottom: 0.35em;
   background: linear-gradient(180deg, #ff4b4b 0%, #c8001c 40%, #8c0013 72%, #5a000b 100%);
   -webkit-background-clip: text;
@@ -63,7 +63,7 @@
 }
 
 /* In the season, a pumpkin before the dates of the news posts and of the news on the home page. */
-:root[data-season="halloween"]:not([data-spooky="off"])
+:root[data-season="halloween"]:not([data-decorations="off"])
   :is(time.sl-blog-metadata-date, .rc-news-badge time, .rc-news time)::before {
   content: "";
   display: inline-block;
@@ -72,6 +72,32 @@
   margin-inline-end: 0.35em;
   vertical-align: -0.2em;
   background: url("/halloween-favicon.svg") center / contain no-repeat;
+}
+
+/* The winter season with Festive mode on: a gold accent on the home page, a darker gold in the light theme so that links
+   stay readable, and its title in ice blue, so that the snow on the letters (season/winter/settle.ts) stands out. */
+:root[data-season="winter"]:not([data-decorations="off"]):has(.rc-hero) {
+  --sl-color-accent-low: #3a2a05;
+  --sl-color-accent: #e9b949;
+  --sl-color-accent-high: #ffe7a3;
+}
+
+:root[data-season="winter"][data-theme="light"]:not([data-decorations="off"]):has(.rc-hero) {
+  --sl-color-accent-low: #fbefcc;
+  --sl-color-accent: #8a6100;
+  --sl-color-accent-high: #4a3400;
+}
+
+:root[data-season="winter"]:not([data-decorations="off"]) .rc-hero h1 {
+  background: linear-gradient(180deg, #a9e4ee 0%, #4fb6c8 55%, #1f8fa3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+:root[data-season="winter"][data-theme="light"]:not([data-decorations="off"]) .rc-hero h1 {
+  background: linear-gradient(180deg, #1f8fa3 0%, #0b5f70 60%, #063b43 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 /* Home page: supporter logos in one row. */

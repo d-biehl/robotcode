@@ -97,8 +97,11 @@ branches and ornaments), `santa.ts`, `elves.ts` (walking elves), `workshop.ts` (
 lucky charms and the countdown in the New Year phase.
 
 - **Snow**: one canvas behind the page content at one pixel per CSS pixel, one in front at up to 1.5 device pixels per
-  pixel, both fixed over the window at `z-index` below Starlight's header and sidebar. Flakes, powder and sparkles are
-  drawn from small pre-rendered sprites (white with a soft shadow in the light theme); about 30 pictures a second.
+  pixel. The front canvas is fixed over the window at a `z-index` below Starlight's header and sidebar. The canvas
+  behind lies in the night sky: the hero and Starlight's `.main-pane` isolate their content, so a canvas behind them
+  would be covered by the sky; inside the sky it shows above the sky and below the text. Its flakes and bursts are
+  drawn in window coordinates, moved to the sky's place. Flakes, powder and sparkles are drawn from small
+  pre-rendered sprites (white with a soft shadow in the light theme); about 30 pictures a second.
 - **Settling snow**: a surface is a row of columns with the height of what lies below and the depth of the snow; snow
   slides while the slope is steeper than its angle of repose, sticks together a little, and falls off edges, as in
   the prototype. The surfaces on the home page: the title's letters (the ink of each character drawn at its place on a
@@ -107,10 +110,27 @@ lucky charms and the countdown in the New Year phase.
   most 18 pixels (12 on narrow windows) along the bottom of the window. The caps are small canvases in one layer over
   the page, redrawn at most ten times a second and only when their snow changed. A changed size of the window or of a
   surface lets that surface's snow settle anew.
+- **Growing drift**: the drift's depth limit rises with the time the page has been shown, counted by the loop's own
+  clock, so a hidden tab and reduced motion add no snow: from the low drift (18 pixels, 12 on narrow windows) to half
+  the window's height in about an hour, then it stays. Besides the flakes that land, the drift gets an even, unseen
+  snowfall that keeps that pace, so it rises evenly with the texture of the landing flakes. A strong gust takes snow
+  from the surface and lays it down downwind in a few ridges, held by the angle of repose until the next gust shapes
+  them anew. The elves already walk on `driftTop()`; a rocket is planted and Santa's present lands on the surface as
+  it is then. A present or charm in the drift stays where it was buried and is snowed in as the snow rises; once the
+  snow covers it completely it is removed, which frees its place in `MAX_BURIED`, so the elves bury new ones on the
+  surface. The drift is not remembered: a new page opens with the low drift; a changed window size keeps its depth
+  (taken over to the new width, at most half the new height). Its canvas grows with the snow, at one pixel per CSS
+  pixel, and is redrawn at most five times a second; a deep drift gets a blue-grey shade towards the bottom of the
+  window, so that it reads as a bank of snow. Flakes in front, powder and sparkles end at its surface. The switches
+  (`z-index` 10), the treats and the countdown stay above it. `?snowfall=<minutes>` in a preview starts that clock at that many minutes, as `?countdown=` moves the
+  page's clock.
 - **Lights and branch**: along the top of the hero (on news pages along the top of `main`); the fir branch in the
   top right corner, in a layer at the top of the body on news pages, because the transparent table of contents would
   take its clicks (as Halloween's corner web); the lights end on the branch. The second branch hangs into the top left
-  corner of the first band of the home page.
+  corner of the first band of the home page. On a news page with the bar of the table of contents (narrow windows)
+  the lights hang below that bar. The lights would cover the text that starts right below them, so while the
+  decorations are on the title of a news page gets more room above it, and so does the text of the hero on a narrow
+  window, where the corner branch is also smaller.
 - **Workshop and hiding places**: the elf stands on the snow on top of the first `figure[data-season-peek]` of the
   page (home: the demo window of the feature tour; news: the first figure of the post) and hides presents behind it
   the way the ghost hides: next to the block in its parent, below it, so that only a part peeks out at a side or the
@@ -118,7 +138,8 @@ lucky charms and the countdown in the New Year phase.
 - **Robot look**: elves and Santa have the Robot Framework face, as the user accepted it in the prototype; the
   classic look is not ported.
 - **Fireworks** are drawn in the canvas behind the content: rockets from the drift rise behind the page and burst in
-  the sky of the hero or the top of a news page, hidden behind the bands. The flash of a burst is left out in the light
+  the sky of the hero or the top of a news page. Rockets rise only while the sky is in the window; an elf carries one
+  only then, and one lit after the sky has scrolled away only fizzles. The flash of a burst is left out in the light
   theme, where it would only smudge the page; every burst is one soft pulse, far below three flashes a second.
 - **Countdown**: a pill under the lights on December 31, the last ten seconds and "Happy <year>!" in a fixed layer in
   the middle of the window. It runs on its own 200 ms timer, so it also works with reduced motion (without the pop
@@ -135,8 +156,7 @@ than the browser would spend on that many SVG nodes.
 The posters go to `src/assets/hero/christmas/` and `src/assets/hero/newyear/`, scaled from 1360 × 2048 to 1024 × 1536
 like the Halloween posters (the gallery renders at most 1024 pixels wide; at full size the 23 files would add about
 135 MB to the repository instead of about 70 MB). Names keep the motif numbers (`06_The_Pipeline_Express.png`);
-posters with a moon of their own get `_moon` (by the generated set: 04, 05, 06, 07, 10 and 14, checked again when they
-are moved). Hero.astro chooses the folder by `data-season-phase`, falling back to `data-season`, so Halloween keeps
+posters with a moon of their own get `_moon` (04, 05, 06, 07, 09, 10 and 14, each looked at when they were moved). Hero.astro chooses the folder by `data-season-phase`, falling back to `data-season`, so Halloween keeps
 working unchanged; alt texts go into `SEASON_ALTS`. The larger posters and the missing subline already apply to every
 season.
 
@@ -144,7 +164,8 @@ season.
 
 `custom.css` gets the gold accent under `:root[data-season="winter"]:not([data-decorations="off"]):has(.rc-hero)`
 (`#e9b949` in the dark theme with dark text on buttons, `#8a6100` in the light theme, readable as link text), and the
-ice-blue title as a gradient with `background-clip: text`, so the snow on the letters stands out in the dark theme.
+ice-blue title as a gradient with `background-clip: text`, so the snow on the letters stands out in the dark theme;
+`winter.css` gives the title of a news post the same colors, since snow on its white letters would not show.
 `public/winter-favicon.svg` is the RobotCode logo with a cap of snow, for both phases (a proposal; it was not part of
 the prototype).
 
@@ -154,8 +175,8 @@ All sound is synthesized with the Web Audio API through `audio.ts`, so the site 
 (bright inharmonic partials with fast decay, panned to where the sleigh flies, while Santa is in the window), the ting
 of a glass ornament, a rustle of band-passed noise for wrapping, a giggle and Santa's "ho ho ho" from formant voices
 like Halloween's "boooo", a chime for a found present or charm, and for a rocket a rising whistle, a soft low bang and a
-crackle for glitter. The music box plays our own arrangements of public-domain tunes: "O Tannenbaum", "Stille Nacht"
-and "Jingle Bells" in turn in the Christmas phase, "Auld Lang Syne" in the New Year phase, and grows quieter under a
+crackle for glitter. The music box plays our own arrangements of public-domain tunes: "Jingle Bells", "Stille Nacht"
+and "We Wish You a Merry Christmas" in turn in the Christmas phase, "Auld Lang Syne" in the New Year phase, and grows quieter under a
 bang, as it does under Halloween's thunder.
 
 ## Risks / Trade-offs
@@ -169,6 +190,10 @@ bang, as it does under Halloween's thunder.
   the prototype in both themes.
 - [Moving things distract or slow weak devices] → counts scale with the window, the loop pauses in hidden tabs, the
   switch, reduced motion; measured with traces like Halloween.
+- [Half a window of snow hides the page] → only after a page has been shown for a long time, as the user asked;
+  clicks pass through the snow, and Festive mode off or the next page clears it.
+- [A deep drift costs time to draw] → its canvas only as high as the snow, at one pixel per CSS pixel, redrawn at most
+  five times a second; measured with `?snowfall=60`.
 - [Fireworks and their bangs startle at work] → soft bangs, one pulse per burst, the sound and music switches.
 - [A visitor's clock is wrong on New Year's Eve] → accepted; the countdown is to the visitor's own midnight by intent.
 - [Parody posters] → the titles are puns, no film characters or titles appear verbatim, every slogan's claim is

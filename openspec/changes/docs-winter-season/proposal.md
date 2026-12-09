@@ -11,14 +11,16 @@ posters (`playground/winter/posters/`).
 
 - The site gets a **winter season** from December 1 to January 6, decided in the visitor's browser like Halloween, in
   two **phases**: Christmas until December 26, New Year from December 27. `?season=christmas` and `?season=newyear`
-  preview each phase on any day; `&countdown=<seconds>` sets the page's clock to just before midnight on New Year's Eve.
+  preview each phase on any day; `&countdown=<seconds>` sets the page's clock to just before midnight on New Year's Eve,
+  `&snowfall=<minutes>` opens the page with the drift as deep as after that many minutes.
 - **All pages, during the season**: the dark theme unless the visitor picked one, and a winter favicon. On the pages
   with decorations a floating **"Festive mode"** switch turns everything off, stored under its own key, so a visitor who
   turned off Spooky mode at Halloween still sees the winter season. Sound and music switches sit beside it.
 - **Home page, both phases**: a gold accent; the title in ice blue; the gallery shows only the posters of the phase,
   larger, without the subline (14 Christmas posters, 9 New Year posters); snow falling in front of and behind the page
   that settles on the title's letters, the news badge, the buttons, the picture frame and the demo windows, and in a
-  drift along the bottom of the window; gusts of wind; a night sky with stars, the moon and shooting stars; fairy
+  drift along the bottom of the window that grows to about half the window in about an hour and that gusts blow into
+  snowdrifts, snowing in the presents in it; gusts of wind; a night sky with stars, the moon and shooting stars; fairy
   lights along the top of the hero, ending on a snowy fir branch with ornaments, and a second branch in a band.
 - **Christmas phase**: Santa flies across the window in his sleigh with reindeer and drops presents into the drift;
   typing "ho ho ho" calls him. An elf wraps presents on top of a demo window and hides them behind it; other elves bury
@@ -55,9 +57,9 @@ None.
 
 - `docs/src/components/ThemeProvider.astro`: a table of seasons with dates, phases, favicon and switch key instead of
   the Halloween check; the previews.
-- `docs/src/components/season/`: a new `Winter.astro` (switches and loader) rendered from `Footer.astro`, the
-  decorations under `season/winter/`, shared modules for what both seasons use; `Halloween.astro` and
-  `season/halloween/` import those instead of their own copies.
+- `docs/src/components/season/`: a new `Season.astro` (switches and loader for both seasons) rendered from
+  `Footer.astro` in place of `Halloween.astro`, the decorations under `season/winter/`, shared modules for what both
+  seasons use; `season/halloween/` imports those instead of its own copies.
 - `docs/src/components/Hero.astro`: pictures per phase; `docs/src/styles/custom.css`: the winter accent and title.
 - `docs/src/assets/hero/christmas/` and `docs/src/assets/hero/newyear/`: the posters, scaled to 1024 × 1536 like the
   Halloween ones; `docs/public/winter-favicon.svg`.
