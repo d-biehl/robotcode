@@ -15,6 +15,8 @@ from robotcode.robot.diagnostics import library_doc
 
 from .test_code_analyzer_python_evaluation import KEYWORDS, _problems
 
+pytestmark = pytest.mark.usefixtures("analysis_cache_of_the_module")
+
 NOT_FOUND = "Variable '${{{}}}' not found"
 DYN = "def get_variables(x):\n    return {'FROM_ARG': x}\n"
 # loads only with the value `sub`

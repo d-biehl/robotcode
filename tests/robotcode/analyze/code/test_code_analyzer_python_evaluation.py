@@ -20,6 +20,8 @@ from robotcode.robot.diagnostics.workspace_config import (
 )
 from tests.robotcode.language_server.robotframework.tools import write_project
 
+pytestmark = pytest.mark.usefixtures("analysis_cache_of_the_module")
+
 KEYWORDS = "*** Keywords ***\nK\n    No Operation\n"
 USES_K = "\n*** Test Cases ***\nT\n    K\n"
 
