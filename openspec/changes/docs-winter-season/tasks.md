@@ -66,6 +66,12 @@ overriding `Date` in the page before its scripts run (CDP `Page.addScriptToEvalu
 - [x] 10.3 Snow in the presents and charms of the drift as the snow rises and remove one once it is covered completely, so the elves bury new ones on the surface; verify with `?snowfall=` that an elf walks on the surface over the drifts, that a present is snowed in step by step and then gone, that an elf then buries a new one, that a rocket elf plants on the surface and that Santa's present lands on it.
 - [x] 10.4 Run `npm run docs:build` and measure the home page with performance traces at 1920 × 1080 with `?season=christmas&snowfall=60` and `?season=newyear&snowfall=60`; verify the build passes and the main-thread work stays at about 270 ms per second or below.
 
+## 11. Snowman
+
+- [x] 11.1 Add the snowman to `season/winter/snowman.ts`: three balls of snow, coal eyes and buttons, a carrot nose, twig arms, a scarf and the hat of the phase (red cap, top hat with a glitter band from December 27), standing on the drift's surface, snowed in like the items in the drift and gone once covered, a click that waves a twig arm and shows a short line without a tip; verify with screenshots in both phases and both themes at 1920 and 390 pixels, a click, and `?snowfall=` that it is snowed in and then gone.
+- [x] 11.2 Let three builder elves build it: two roll the bottom and the middle ball from the sides, growing and leaving a track in the drift, they stack them, the third rolls the head and they lift it up, they dress the snowman, cheer and walk off; the first build 20 to 40 seconds after the page opens, a new one 60 to 120 seconds after the last snowman is gone; verify with a screenshot of each stage on the home page and a news post, and that the track shows in the drift.
+- [x] 11.3 With reduced motion show a finished snowman from the start; verify that, that Festive mode off removes it, that `npm run docs:build` passes, and that a performance trace at 1920 × 1080 during a build stays at about 270 ms per second or below.
+
 ## Workflow follow-up
 
 - The season goes live with the v2.9.0 release; archive the change after it is released and checked on robotcode.io.

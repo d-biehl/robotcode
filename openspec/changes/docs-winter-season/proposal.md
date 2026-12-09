@@ -20,7 +20,7 @@ posters (`playground/winter/posters/`).
   larger, without the subline (14 Christmas posters, 9 New Year posters); snow falling in front of and behind the page
   that settles on the title's letters, the news badge, the buttons, the picture frame and the demo windows, and in a
   drift along the bottom of the window that grows to about half the window in about an hour and that gusts blow into
-  snowdrifts, snowing in the presents in it; gusts of wind; a night sky with stars, the moon and shooting stars; fairy
+  snowdrifts, snowing in the presents in it, and in which three elves now and then build a snowman; gusts of wind; a night sky with stars, the moon and shooting stars; fairy
   lights along the top of the hero, ending on a snowy fir branch with ornaments, and a second branch in a band.
 - **Christmas phase**: Santa flies across the window in his sleigh with reindeer and drops presents into the drift;
   typing "ho ho ho" calls him. An elf wraps presents on top of a demo window and hides them behind it; other elves bury

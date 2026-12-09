@@ -2,7 +2,7 @@
 // active and Festive mode is on. The shared loop (../shared) drives every part at about 30 pictures a second; it pauses
 // while the tab is hidden and while Festive mode is off, and with reduced motion it shows one still frame instead. The
 // phase (`data-season-phase`) decides who takes part: Santa at Christmas, the countdown at New Year; the elves, the
-// presents or lucky charms and the fireworks (which only rise at New Year) in both.
+// presents or lucky charms, the snowman and the fireworks (which only rise at New Year) in both.
 import "./winter.css";
 import { runParts, type Part } from "../shared";
 import { branches } from "./branch";
@@ -17,6 +17,7 @@ import { santa } from "./santa";
 import { settle } from "./settle";
 import { sky } from "./sky";
 import { snow } from "./snow";
+import { snowman } from "./snowman";
 import { top } from "./top";
 import { workshop } from "./workshop";
 import { isNewYear, tweensPart, wind, world, type Page } from "./world";
@@ -33,7 +34,7 @@ function build(page: Page): Part[] {
     list.push(b.part, lights(layer.layer, layer.start, b.end));
     if (isNewYear()) countdown(layer.layer);
   }
-  list.push(fireworks(), workshop(page), walkers(), fallingPart());
+  list.push(fireworks(), workshop(page), walkers(), fallingPart(), snowman());
   if (!isNewYear()) list.push(santa());
   // something to find at once: an item in the drift (and one behind the workshop's block)
   bury(document.documentElement.clientWidth * 0.3, (p) => makeItem(p, 18, 14), 0);

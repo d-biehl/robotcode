@@ -124,6 +124,18 @@ lucky charms and the countdown in the New Year phase.
   window, so that it reads as a bank of snow. Flakes in front, powder and sparkles end at its surface. The switches
   (`z-index` 10), the treats and the countdown stay above it. `?snowfall=<minutes>` in a preview starts that clock at that many minutes, as `?countdown=` moves the
   page's clock.
+- **Snowman** (`snowman.ts`): three builders of their own, apart from the walking elves, so their burying and
+  rockets stay as they are. The first build starts 20 to 40 seconds after the page opens, a new one 60 to 120 seconds
+  after the last snowman is gone; one at a time, at a free spot between 20 and 80 percent of the window's width (away
+  from the items in the drift and the switches). Two elves roll the bottom and the middle ball from the sides to the
+  spot; a ball grows with the snow it picks up, which it takes from the columns of the drift it rolls over, so a track
+  stays. They lift the middle ball onto the bottom one; the third rolls the head, and they lift it up. Then come coal
+  eyes and buttons, a carrot nose, twig arms, a scarf and the hat of the phase (a red cap like the elves', from
+  December 27 a top hat with a glitter band); the builders cheer with a giggle and walk off. The snowman, about
+  70 pixels tall (0.8 of that on narrow windows), sits in the drift like an item: the rising snow covers it from
+  below, it sinks with the snow where a gust blows it away, and once covered it is gone. A click waves a twig arm and
+  shows a short line ("Brrr!", "Merry Christmas!"; "Happy <year>!" at New Year). With reduced motion a finished
+  snowman stands in the drift from the start and nothing rolls.
 - **Lights and branch**: along the top of the hero (on news pages along the top of `main`); the fir branch in the
   top right corner, in a layer at the top of the body on news pages, because the transparent table of contents would
   take its clicks (as Halloween's corner web); the lights end on the branch. The second branch hangs into the top left

@@ -606,3 +606,44 @@ rc-hero-gallery[data-picture-moon] .rc-wt-moon {
 .rc-wt-bigcount[hidden] {
   display: none;
 }
+
+/* the snowman: balls of snow with an edge in the light theme, coal, a carrot, twig arms, a red scarf, a top hat */
+.rc-wt-sm-ball {
+  stroke: var(--wt-snow-edge);
+  stroke-width: 0.8;
+}
+
+.rc-wt-sm-lump {
+  fill: var(--wt-snow-shade);
+  opacity: 0.35;
+}
+
+.rc-wt-sm-coal {
+  fill: #2a2a2e;
+}
+
+.rc-wt-sm-carrot {
+  fill: #ee7d1f;
+  stroke: #a94f0c;
+  stroke-width: 0.5;
+  stroke-linejoin: round;
+}
+
+.rc-wt-sm-twig {
+  fill: none;
+  stroke: #6b4a2b;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.rc-wt-sm-scarf {
+  fill: #c8102e;
+  stroke: #7d0a1d;
+  stroke-width: 0.5;
+}
+
+.rc-wt-sm-tophat {
+  fill: #1d1d22;
+  stroke: rgb(255 255 255 / 25%);
+  stroke-width: 0.5;
+}

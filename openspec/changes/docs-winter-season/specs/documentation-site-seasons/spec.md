@@ -187,6 +187,27 @@ During the Christmas phase an elf SHALL wrap presents on top of a demo window of
 - **WHEN** a visitor clicks a walking elf that carries a present
 - **THEN** the elf drops the present, which lands in the snowdrift, and runs off
 
+### Requirement: Elves build a snowman
+
+Now and then three elves SHALL build a snowman in the drift: they roll its three balls through the snow, which leaves a track, stack them, and give it coal eyes and buttons, a carrot nose, twig arms, a scarf and a hat, a red cap in the Christmas phase and a top hat in the New Year phase. The snowman SHALL stay until the growing drift has snowed it in; then the elves SHALL build a new one. Clicked, it SHALL wave and say something.
+
+#### Scenario: Building a snowman
+- **WHEN** a visitor watches the drift on the home page for a while during the winter season
+- **THEN** three elves roll balls through the snow, leaving a track, stack them and dress the snowman
+- **AND** they leave it standing in the drift
+
+#### Scenario: Snowman at New Year
+- **WHEN** the elves build a snowman during the New Year phase
+- **THEN** it wears a top hat instead of the red cap
+
+#### Scenario: Clicking the snowman
+- **WHEN** a visitor clicks the snowman
+- **THEN** it waves a twig arm and says something, and no tip opens
+
+#### Scenario: Snowed-in snowman
+- **WHEN** the growing drift has covered the snowman
+- **THEN** it is gone, and the elves later build a new one
+
 ### Requirement: Presents and lucky charms open with a tip
 
 Clicking a hidden or buried present SHALL open it and show a short RobotCode tip that is true for the documented release; clicking a lucky charm SHALL show such a tip with good luck for the new year. A found present or charm SHALL disappear after it opens.
@@ -269,7 +290,7 @@ During the winter season the news pages SHALL show the winter decorations of the
 
 ### Requirement: Reduced motion in the winter season
 
-When the visitor's system asks for reduced motion, the winter decorations SHALL NOT move: no snow falls, nothing flies, walks, swings or bursts, and the countdown does not animate. The snow that lies, the lights, the ornaments, the elf on the demo window and the presents and charms already there SHALL stay visible, and a found one SHALL still open with its tip.
+When the visitor's system asks for reduced motion, the winter decorations SHALL NOT move: no snow falls, nothing flies, walks, swings or bursts, and the countdown does not animate. The snow that lies, the lights, the ornaments, the elf on the demo window, a finished snowman and the presents and charms already there SHALL stay visible, and a found one SHALL still open with its tip.
 
 #### Scenario: Reduced motion on the home page
 - **WHEN** a visitor whose system asks for reduced motion opens the home page during the winter season
@@ -279,7 +300,7 @@ When the visitor's system asks for reduced motion, the winter decorations SHALL 
 
 ### Requirement: Winter decorations stay out of the way
 
-Winter decorations SHALL NOT take clicks, taps or keyboard focus away from the page, except where a visitor clicks an ornament, Santa, an elf, a present or a charm. Snow lying on buttons, the badge and frames SHALL sit on their top edge and leave their text readable. Every decoration SHALL be visible in the light and the dark theme and SHALL pause while the tab is hidden.
+Winter decorations SHALL NOT take clicks, taps or keyboard focus away from the page, except where a visitor clicks an ornament, Santa, an elf, the snowman, a present or a charm. Snow lying on buttons, the badge and frames SHALL sit on their top edge and leave their text readable. Every decoration SHALL be visible in the light and the dark theme and SHALL pause while the tab is hidden.
 
 #### Scenario: Clicking a snowy button
 - **WHEN** a visitor clicks the Get Started button with snow on it

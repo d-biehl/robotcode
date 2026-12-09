@@ -324,6 +324,18 @@ export function snowTop(node: HTMLElement, x: number): number {
   return t.base[i] === t.base[i] ? t.base[i] - t.s[i] : 0;
 }
 
+// a snowball that rolls over the drift from `x0` to `x1` takes up its snow there, so the drift keeps a track about
+// `depth` deep; a short step takes its share of a column, so a column that the ball crosses in several steps is not
+// dug out deeper
+export function scoop(x0: number, x1: number, depth: number): void {
+  const d = surfaces.find((t) => t.kind === "drift");
+  if (!d) return;
+  const a = Math.max(0, Math.floor(Math.min(x0, x1) / d.col)), b = Math.min(d.n - 1, Math.floor(Math.max(x0, x1) / d.col));
+  const take = depth * Math.min(1, Math.abs(x1 - x0) / d.col);
+  for (let i = a; i <= b; i++) d.s[i] = Math.max(Math.min(d.s[i], 1.5), d.s[i] - take);
+  d.dirty = true;
+}
+
 // the top of the snowdrift at x, in window coordinates
 export function driftTop(x: number): number {
   const d = surfaces.find((t) => t.kind === "drift");
