@@ -60,6 +60,10 @@ def _port(url: str) -> int:
 
 
 def _status(url: str) -> int:
+    # By address, where the server listens: `localhost` may be tried as `::1` first, and a connection to a free port of
+    # the ephemeral range there can connect to itself and read back its own request.
+    parts = urllib.parse.urlsplit(url)
+    url = parts._replace(netloc=f"127.0.0.1:{parts.port}").geturl()
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             return int(response.status)
