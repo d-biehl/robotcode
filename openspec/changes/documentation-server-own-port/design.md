@@ -53,7 +53,12 @@ Alternatives considered:
 
 ### D2 Any `OSError` moves on to the next port
 
-As in `find_free_port`, an error at one port moves on to the next one. Windows does not report a used port with the number of `errno.EADDRINUSE` but with `WSAEADDRINUSE` (10048), and a port in a range Windows has reserved, for example for Hyper-V, with `WSAEACCES` (10013). If not even port 0 works, the error is logged and the server does not start.
+As in `find_free_port`, an error at one port moves on to the next one:
+- Windows does not report a used port with the number of `errno.EADDRINUSE` but with `WSAEADDRINUSE` (10048).
+- A port in a range Windows has reserved, for example for Hyper-V, fails with `WSAEACCES` (10013).
+- A port above 65535 in the settings raises `OverflowError`, which is not an `OSError`.
+
+If not even port 0 works, the error is logged and the server does not start.
 
 ### D3 No `SO_REUSEADDR` on Windows
 
@@ -71,7 +76,9 @@ When no server starts, `_port` stays `None`. The language server then hands out 
 
 ### D5 The tests start real language servers
 
-A new module `tests/robotcode/language_server/robotframework/test_documentation_server_port.py` starts language servers in `tmp_path` workspaces, with their own `robotcode.documentationServer` range in their settings, at the same time from several threads. Each workspace holds a file with content of its own. The test asks each language server through `robot/documentationServer/convertUri` for the URL of that file, fetches it, and expects its own content. This checks the URL a client gets, not the inner port field. The URL carries the language server's token, so a URL with the port of another language server's documentation server would get `403 Forbidden` there: the test also checks that each URL leads to the language server's own documentation server. A port that another program uses is held by a plain listening socket of the test. The tests use a range outside 3100 to 3199, so that the language servers of other tests that run in parallel don't take its ports.
+A new module `tests/robotcode/language_server/robotframework/test_documentation_server_port.py` starts language servers in `tmp_path` workspaces at the same time from several threads. It sets their port range with `monkeypatch` on the part's `config` property, so the shared `start_language_server` keeps its parameters. The test asks each language server through `robot/documentationServer/convertUri` for the URL of a file, fetches it, and expects `200`. This checks the URL a client gets, not the inner port field.
+
+The documentation server serves files from the current folder of its process. In the editor that is the language server's own workspace, but the language servers of a test share one process and so one folder, and the content of a file cannot tell them apart. The token can: the URL carries the language server's token, so a URL with the port of another language server's documentation server would get `403 Forbidden` there. The test therefore checks that each URL leads to the language server's own documentation server. A port that another program uses is held by a plain listening socket of the test. The tests use a range outside 3100 to 3199, so that the language servers of other tests that run in parallel don't take its ports.
 
 ## Risks / Trade-offs
 
