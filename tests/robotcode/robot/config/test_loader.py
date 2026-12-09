@@ -24,10 +24,10 @@ def temp_project(tmp_path: Path) -> Iterator[Path]:
 
 @pytest.mark.parametrize(
     ("path_str", "discovered_by"),
-    {
+    [
         ("pyproject.toml", DiscoverdBy.PYPROJECT_TOML),
         ("robot.toml", DiscoverdBy.ROBOT_TOML),
-    },
+    ],
 )
 def test_find_project_root_from_root_from_toml_works(
     temp_project: Path, path_str: str, discovered_by: DiscoverdBy
@@ -42,7 +42,7 @@ def test_find_project_root_from_root_from_toml_works(
 
 @pytest.mark.parametrize(
     ("path_str", "discovered_by"),
-    {(".git", DiscoverdBy.GIT), (".hg", DiscoverdBy.HG)},
+    [(".git", DiscoverdBy.GIT), (".hg", DiscoverdBy.HG)],
 )
 def test_find_project_root_from_root_from_vcs_dirs_works(
     temp_project: Path, path_str: str, discovered_by: DiscoverdBy
@@ -121,7 +121,7 @@ def test_find_project_from_several_sub_dirs_and_files_robot_toml_works(
 
 @pytest.mark.parametrize(
     ("files"),
-    {
+    [
         (),
         ("robot.toml",),
         ("pyproject.toml",),
@@ -130,7 +130,7 @@ def test_find_project_from_several_sub_dirs_and_files_robot_toml_works(
         ("robot.toml", ".robot.toml"),
         ("pyproject.toml", ".robot.toml"),
         ("pyproject.toml", "robot.toml", ".robot.toml"),
-    },
+    ],
 )
 def test_get_config_files_from_folder_should_work(temp_project: Path, files: Tuple[str, ...]) -> None:
     expected = []

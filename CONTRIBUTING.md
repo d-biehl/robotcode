@@ -321,7 +321,13 @@ Run a single Robot Framework version:
 hatch run test.<rf-env>:test      # e.g. hatch run test.rf75:test
 ```
 
-For running individual tests or test files interactively, use VS Code's built-in test runner (Testing tab in the sidebar) — it's the most convenient way to iterate on a single test or debug a failure.
+The `test` script runs the tests in parallel with pytest-xdist, one worker per logical CPU. The tests of a file stay on one worker. To run them in one process, for example to see `print` output with `-s` or to stop in a debugger, add `-n 0`:
+
+```bash
+hatch run test.rf75:test -n 0 tests/robotcode/robot/config/test_loader.py
+```
+
+For running individual tests or test files interactively, use VS Code's built-in test runner (Testing tab in the sidebar) — it's the most convenient way to iterate on a single test or debug a failure. It runs pytest in one process, without workers.
 
 **Full Python × RF matrix (CI-style, slow):**
 
