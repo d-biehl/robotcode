@@ -5,6 +5,7 @@ ends, its exit code and its output are the subject.
 """
 
 import json
+import os
 import queue
 import signal
 import socket
@@ -118,6 +119,8 @@ def test_sigterm_ends_the_session_waiting_for_a_client(tmp_path: Path, transport
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=stderr,
+            # dumps the stacks of the server on SIGABRT, should it not end
+            env={**os.environ, "PYTHONFAULTHANDLER": "1"},
         )
         connection: Optional[socket.socket] = None
         stream: "Optional[IO[bytes]]" = None
@@ -144,7 +147,15 @@ def test_sigterm_ends_the_session_waiting_for_a_client(tmp_path: Path, transport
             assert _response(reader, 1)["result"]["success"]
 
             process.send_signal(signal.SIGTERM)
-            returncode = process.wait(timeout=30)
+            try:
+                returncode = process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.send_signal(signal.SIGABRT)
+                process.wait(10)
+                pytest.fail(
+                    "The server didn't end after SIGTERM:\n"
+                    + (tmp_path / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+                )
         finally:
             if stream is not None:
                 stream.close()
