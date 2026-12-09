@@ -4,7 +4,7 @@
 
 Language servers that start at the same time can get the same port for their documentation server. The language server first asks `find_free_port` for a free port in `robotcode.documentationServer.startPort` to `endPort` (3100 to 3199). That function binds the port, closes it again and returns the number, and only then does the documentation server bind the port a second time. Every language server starts its search at 3100, so two that start together get the same number, and the second one fails with "Address already in use". This happens when an editor restores several windows at once, and in the parallel Python tests, where it showed up as a warning three times in about 16 runs.
 
-The failed language server keeps the port number anyway. The documentation links it hands out from then on point to the documentation server of the other language server.
+The failed language server keeps the port number anyway. The documentation links it hands out from then on point to the documentation server of the other language server, which refuses them with `403 Forbidden`, because they carry the token of the failed one. Its documentation links don't work at all.
 
 A scratch test on 2026-12-09 started 8 documentation servers at the same moment, 20 times. With today's code, 55 of the 160 servers could not start. When each server instead tried the ports itself and kept the first one it could listen on, all 160 started.
 
@@ -19,11 +19,11 @@ A scratch test on 2026-12-09 started 8 documentation servers at the same moment,
 
 ### New Capabilities
 
-- `documentation-server`: the language server's documentation HTTP server, which shows library documentation and workspace files in a browser. This change adds the requirement that each documentation server listens on a port of its own and hands out only that port.
+<!-- none -->
 
 ### Modified Capabilities
 
-<!-- none -->
+- `documentation-server`: adds the requirement that each documentation server listens on a port of its own and hands out only that port.
 
 ## Impact
 

@@ -1,9 +1,5 @@
 # Spec Delta
 
-## Purpose
-
-The language server's documentation HTTP server shows library and resource documentation and workspace files such as `log.html` in a browser.
-
 ## ADDED Requirements
 
 ### Requirement: Each documentation server listens on a port of its own

@@ -6,7 +6,7 @@ See proposal.md for the motivation. The code today:
 
 - **Start:** `HttpServerProtocolPart._run_server` in `packages/language_server/src/robotcode/language_server/robotframework/parts/http_server.py` runs in the thread `http_server`.
   1. It sets `self._port = find_free_port(start_port, end_port)`.
-  2. Then it creates `DualStackServer(("127.0.0.1", self._port), ...)`, which binds the port and listens on it.
+  2. Then it creates `DualStackServer(("127.0.0.1", self._port), self._token)`, which binds the port and listens on it. `DualStackServer.__init__` takes the language server's token and sets the request handler itself.
   3. Only after that does it set `_documentation_server_started`.
 
   The server starts when the language server is initialized, or on the first request when `startOnDemand` is on.
@@ -14,9 +14,9 @@ See proposal.md for the motivation. The code today:
 - **`DualStackServer`** derives from `ThreadingHTTPServer`, whose `allow_reuse_address` is `True`: `server_bind` sets `SO_REUSEADDR` before it binds.
   - On Linux two sockets with this option can bind the same port as long as neither listens yet. The second one then fails at `listen`, and that is where the errors of the parallel tests came from: `server_activate` → `listen` → "Address already in use".
   - On Windows the option lets a socket bind a port that another socket already uses, unless that one asked for exclusive use. Two servers would then listen on the same port without an error. This is Windows' documented behaviour and was not tried here.
-- **Port in use:** the property `port` returns `_port` and starts the server only while `_port` is `None`. `code_action_documentation.py` builds every documentation URL and the answer to `robot/documentationServer/convertUri` from it.
+- **Port in use:** the property `port` returns `_port` and starts the server only while `_port` is `None`. The property `base_url`, `http://localhost:<port>/<token>`, is built from it, and `code_action_documentation.py` builds every documentation URL and the answer to `robot/documentationServer/convertUri` from `base_url`.
 - **After a failed start:**
-  - `_port` keeps the port of the other server, so the links point there.
+  - `_port` keeps the port of the other server, so the links point there. That server refuses them with `403 Forbidden`, because they carry the token of the failed language server.
   - `_documentation_server_started` is never set.
   - The exception ends the thread, and pytest reports it as `PytestUnhandledThreadExceptionWarning`.
 
@@ -71,7 +71,7 @@ When no server starts, `_port` stays `None`. The language server then hands out 
 
 ### D5 The tests start real language servers
 
-A new module `tests/robotcode/language_server/robotframework/test_documentation_server_port.py` starts language servers in `tmp_path` workspaces, with their own `robotcode.documentationServer` range in their settings, at the same time from several threads. Each workspace holds a file with content of its own. The test asks each language server through `robot/documentationServer/convertUri` for the URL of that file, fetches it, and expects its own content. This checks the URL a client gets, not the inner port field, and it works the same with or without other parts of the URL. A port that another program uses is held by a plain listening socket of the test. The tests use a range outside 3100 to 3199, so that the language servers of other tests that run in parallel don't take its ports.
+A new module `tests/robotcode/language_server/robotframework/test_documentation_server_port.py` starts language servers in `tmp_path` workspaces, with their own `robotcode.documentationServer` range in their settings, at the same time from several threads. Each workspace holds a file with content of its own. The test asks each language server through `robot/documentationServer/convertUri` for the URL of that file, fetches it, and expects its own content. This checks the URL a client gets, not the inner port field. The URL carries the language server's token, so a URL with the port of another language server's documentation server would get `403 Forbidden` there: the test also checks that each URL leads to the language server's own documentation server. A port that another program uses is held by a plain listening socket of the test. The tests use a range outside 3100 to 3199, so that the language servers of other tests that run in parallel don't take its ports.
 
 ## Risks / Trade-offs
 
