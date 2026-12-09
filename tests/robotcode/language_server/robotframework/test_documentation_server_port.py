@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import List
+from typing import Any, List
 
 import pytest
 
@@ -150,6 +150,20 @@ def test_every_port_of_the_range_in_use(folder: Path, monkeypatch: pytest.Monkey
 
             assert _port(url) != start_port
             assert _status(url) == 200
+
+
+def test_a_documentation_server_that_cannot_start_names_the_reason(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_server(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no port for this test")
+
+    monkeypatch.setattr("robotcode.language_server.robotframework.parts.http_server.DualStackServer", no_server)
+    workspace = _workspace(folder, "workspace")
+
+    with language_server(workspace) as protocol:
+        with pytest.raises(RuntimeError, match="no port for this test"):
+            protocol.http_server.port
 
 
 def test_a_single_language_server(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:

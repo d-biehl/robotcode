@@ -163,6 +163,8 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
         self._documentation_server_lock = threading.RLock()
         self._documentation_server_started = threading.Event()
         self._port: Optional[int] = None
+        self._server_thread: Optional[Thread] = None
+        self._start_error: Optional[Exception] = None
         self._token = secrets.token_urlsafe(32)
         self._config: Optional[DocumentationServerConfig] = None
 
@@ -177,7 +179,13 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
         if self._port is None:
             self._ensure_server_started()
             if self._port is None:
-                raise RuntimeError("Documentation server not started")
+                if self._start_error is not None:
+                    reason = str(self._start_error)
+                elif self._server_thread is not None and self._server_thread.is_alive():
+                    reason = "it is still starting"
+                else:
+                    reason = "its start ended without a server"
+                raise RuntimeError(f"Documentation server not started: {reason}")
 
         return self._port
 
@@ -192,6 +200,8 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
     def _ensure_server_started(self) -> None:
         with self._documentation_server_lock:
             if self._documentation_server is None:
+                self._documentation_server_started.clear()
+                self._start_error = None
                 self._server_thread = Thread(
                     name="http_server",
                     target=self._run_server,
@@ -211,11 +221,14 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
                 error = e
 
         self._logger.error(lambda: f"Cannot start the documentation server: {error}")
+        self._start_error = error
         return None
 
     def _run_server(self) -> None:
         server = self._create_server()
         if server is None:
+            # nobody needs to wait any longer
+            self._documentation_server_started.set()
             return
 
         with server:
