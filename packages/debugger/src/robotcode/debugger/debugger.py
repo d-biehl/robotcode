@@ -257,6 +257,7 @@ class StackFrameEntry:
         self.handler = handler
         self.is_file = is_file
         self.top_hidden = False
+        self.not_run = False
         self.libname = libname
         self.kwname = kwname
         self.longname = longname
@@ -1275,7 +1276,10 @@ class Debugger:
             longname=name,
         )
 
-        if status == "NOT RUN" and type != "IF":
+        entry.not_run = status == "NOT RUN"
+        # an IF whose condition is false is NOT RUN too and stays a stop; an IF in a body that doesn't run is
+        # passed over
+        if entry.not_run and (type != "IF" or (len(self.full_stack_frames) > 1 and self.full_stack_frames[1].not_run)):
             return
 
         if self.debug and entry.source and entry.line is not None:
