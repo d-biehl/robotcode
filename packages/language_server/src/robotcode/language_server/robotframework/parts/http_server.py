@@ -4,6 +4,7 @@ import io
 import multiprocessing as mp
 import secrets
 import socket
+import sys
 import threading
 import traceback
 from concurrent.futures import ProcessPoolExecutor
@@ -16,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Optional, Union, cast
 from urllib.parse import parse_qs, urlparse
 
 from robotcode.core.utils.logging import LoggingDescriptor
-from robotcode.core.utils.net import find_free_port
 from robotcode.robot.diagnostics.library_doc import get_robot_library_html_doc_str
 
 from ..configuration import DocumentationServerConfig
@@ -136,6 +136,9 @@ class LibDocRequestHandler(SimpleHTTPRequestHandler):
 
 
 class DualStackServer(ThreadingHTTPServer):
+    # on Windows, SO_REUSEADDR lets a second server bind a port another one already listens on
+    allow_reuse_address = sys.platform != "win32"
+
     def __init__(self, server_address: tuple[str, int], token: str) -> None:
         self.token = token
         super().__init__(server_address, LibDocRequestHandler)
@@ -197,10 +200,27 @@ class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
                 self._server_thread.start()
             self._documentation_server_started.wait(10)
 
+    def _create_server(self) -> Optional[DualStackServer]:
+        # Taking the port by listening on it, instead of looking for a free one first, leaves no moment in which a
+        # language server that starts at the same time can take it.
+        error: Optional[Exception] = None
+        for port in [*range(self.config.start_port, self.config.end_port + 1), 0]:
+            try:
+                return DualStackServer(("127.0.0.1", port), self._token)
+            except (OSError, OverflowError) as e:  # OverflowError: a port above 65535 in the settings
+                error = e
+
+        self._logger.error(lambda: f"Cannot start the documentation server: {error}")
+        return None
+
     def _run_server(self) -> None:
-        self._port = find_free_port(self.config.start_port, self.config.end_port)
-        self._logger.debug(lambda: f"Start documentation server on port {self._port}")
-        with DualStackServer(("127.0.0.1", self._port), self._token) as server:
+        server = self._create_server()
+        if server is None:
+            return
+
+        with server:
+            self._port = server.server_address[1]
+            self._logger.debug(lambda: f"Start documentation server on port {self._port}")
             self._documentation_server = server
             try:
                 self._documentation_server_started.set()
