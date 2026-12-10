@@ -7,9 +7,11 @@ prompt has to end from wherever its event loop is when the signal arrives.
 
 import contextlib
 import io
+import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import IO, Any, AnyStr, Callable, Iterator, List, Optional, Tuple, Union
 
@@ -210,6 +212,35 @@ def test_sigint_in_repl_server_interrupts_the_running_keyword() -> None:
 
     with pytest.raises(ExecutionInterrupted, match="Execution interrupted"):
         _monitor(running_keyword=True)(signal.SIGINT, None)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows doesn't deliver SIGTERM to a handler")
+def test_sigterm_that_another_thread_receives_ends_the_wait_of_repl_server_for_a_cell() -> None:
+    interpreter = ReplServerInterpreter()
+    interpreter._in_repl_run = True
+    previous = signal.signal(signal.SIGTERM, _monitor(running_keyword=False))
+
+    def send() -> None:
+        time.sleep(0.2)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    # The sender starts before this thread blocks SIGTERM, so it, not this thread, receives the signal.
+    threading.Thread(target=send, daemon=True).start()
+    # Without the signal handled, the wait would last for ever; this ends it, too late.
+    watchdog = threading.Timer(5, interpreter.shutdown)
+    watchdog.start()
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    start = time.monotonic()
+    try:
+        with pytest.raises(EOFError):
+            interpreter.run_input()
+    finally:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+        signal.signal(signal.SIGTERM, previous)
+        watchdog.cancel()
+
+    assert interpreter._termination_requested
+    assert time.monotonic() - start < 3
 
 
 class _EchoApp(Application):

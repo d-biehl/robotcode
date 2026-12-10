@@ -277,7 +277,10 @@ class Interpreter(BaseInterpreter):
             # Checked after marking the wait: a SIGTERM in between can't be missed.
             if self._termination_requested:
                 raise EOFError
-            self.has_input.wait()
+            # In short steps: a signal that another thread receives runs its handler only when this thread runs
+            # Python code again, and an endless wait would never let it.
+            while not self.has_input.wait(0.1):
+                pass
         finally:
             self._waiting = False
         if self._has_shutdown:
