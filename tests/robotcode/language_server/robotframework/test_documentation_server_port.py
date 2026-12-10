@@ -7,6 +7,7 @@ there, because it carries the token of the language server that handed it out.
 
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -164,6 +165,24 @@ def test_a_documentation_server_that_cannot_start_names_the_reason(
     with language_server(workspace) as protocol:
         with pytest.raises(RuntimeError, match="no port for this test"):
             protocol.http_server.port
+
+
+def test_a_slow_host_name_lookup_does_not_delay_the_documentation_server(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow_lookup(*args: Any, **kwargs: Any) -> str:
+        time.sleep(30)
+        return "localhost"
+
+    monkeypatch.setattr("http.server.socket.getfqdn", slow_lookup)
+    workspace = _workspace(folder, "workspace")
+
+    with language_server(workspace) as protocol:
+        start = time.monotonic()
+        url = _url(protocol, workspace)
+
+        assert time.monotonic() - start < 5
+        assert _status(url) == 200
 
 
 def test_a_single_language_server(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:

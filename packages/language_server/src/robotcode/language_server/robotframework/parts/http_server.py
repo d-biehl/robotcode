@@ -4,6 +4,7 @@ import io
 import multiprocessing as mp
 import secrets
 import socket
+import socketserver
 import sys
 import threading
 import traceback
@@ -147,7 +148,12 @@ class DualStackServer(ThreadingHTTPServer):
         # suppress exception when protocol is IPv4
         with contextlib.suppress(Exception):
             self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        return super().server_bind()
+        # as HTTPServer does, but without its reverse lookup of the host name, which can take many seconds on some
+        # systems; the server doesn't use the name
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = port
 
 
 class HttpServerProtocolPart(RobotLanguageServerProtocolPart):
