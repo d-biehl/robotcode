@@ -1,5 +1,6 @@
 import dataclasses
 import time
+import traceback
 from typing import List, Union, cast
 
 import pytest
@@ -27,8 +28,24 @@ def _wait_until_every_document_is_analyzed(protocol: RobotLanguageServerProtocol
         ]
         if not missing:
             return
-        assert time.monotonic() < deadline, f"documents without an analyzed namespace: {missing}"
+        if time.monotonic() >= deadline:
+            pytest.fail("documents without an analyzed namespace:\n" + "\n".join(_state(protocol, u) for u in missing))
         time.sleep(0.1)
+
+
+def _state(protocol: RobotLanguageServerProtocol, uri: Uri) -> str:
+    """What the language server knows about a document it has not analyzed, to find out why."""
+    document = protocol.documents.get(uri)
+    if document is None:
+        return f"{uri}: no longer a document"
+    with protocol.diagnostics.get_diagnostics_data(document) as data:
+        state = f"version={document.version} data.version={data.version} force={data.force} marks={data.marks}"
+    try:
+        protocol.documents_cache.get_namespace(document)
+        analysis = "analyzed on request"
+    except BaseException:
+        analysis = "analysis on request failed:\n" + traceback.format_exc()
+    return f"{uri}: {state}, {analysis}"
 
 
 @pytest.mark.parametrize(
