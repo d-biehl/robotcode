@@ -1,6 +1,5 @@
 import dataclasses
 import logging
-import shutil
 from pathlib import Path
 from typing import AsyncIterable, Callable, Iterator, List
 
@@ -33,15 +32,22 @@ from tests.robotcode.language_server.robotframework.tools import generate_test_i
 from .pytest_regtestex import RegTestFixtureEx
 
 root_path = Path(Path(__file__).absolute().parent, "data")
-robotcode_cache_path = root_path / ".robotcode_cache"
 
-if robotcode_cache_path.exists():
-    shutil.rmtree(robotcode_cache_path, ignore_errors=True)
+
+@pytest.fixture(scope="session")
+def data_cache_storage(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The analysis cache of the language servers that this test process starts on `data`.
+
+    Test processes that run in parallel each have their own: processes that share one get in each other's way when
+    they write to it.
+    """
+    return tmp_path_factory.mktemp("data-cache")
 
 
 @pytest.fixture(scope="session", ids=generate_test_id)
 async def protocol(
     request: pytest.FixtureRequest,
+    data_cache_storage: Path,
 ) -> AsyncIterable[RobotLanguageServerProtocol]:
     logging.warning("Starting language server")
 
@@ -54,7 +60,7 @@ async def protocol(
         )
     )
 
-    initialization_options = {"python_path": ["./lib", "./resources"]}
+    initialization_options = {"python_path": ["./lib", "./resources"], "storageUri": data_cache_storage.as_uri()}
 
     protocol = RobotLanguageServerProtocol(server)
 
