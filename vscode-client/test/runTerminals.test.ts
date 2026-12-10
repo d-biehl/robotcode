@@ -1,5 +1,7 @@
 import * as assert from "assert";
+import * as fs from "fs";
 import * as net from "net";
+import * as os from "os";
 import * as path from "path";
 import { spawnSync } from "child_process";
 import * as vscode from "vscode";
@@ -164,16 +166,29 @@ suite("RunTerminals", function () {
   });
 
   test("keeps the output of a run whose extension is gone until a key", async () => {
-    const started = await start("import time; time.sleep(1.5)");
-    // as a restart of the extension host closes the connection
-    runTerminals.dispose();
+    // the run leaves this file at its end, so the test knows when it is over, however long Python takes to start
+    const ended = path.join(os.tmpdir(), `robotcode-run-ended-${process.pid}-${Date.now()}`);
+    try {
+      const started = await start(
+        `import pathlib, time; time.sleep(1.5); pathlib.Path(${JSON.stringify(ended)}).touch()`,
+      );
+      // as a restart of the extension host closes the connection
+      runTerminals.dispose();
 
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    assert.ok(vscode.window.terminals.includes(started.terminal));
+      while (!fs.existsSync(ended)) await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.ok(vscode.window.terminals.includes(started.terminal));
 
-    const terminalClosed = closed(started.terminal);
-    started.terminal.sendText("x", false);
-    await terminalClosed;
+      // the script drops the input from before it waits for a key, so the key comes again until the terminal closes
+      let terminalIsClosed = false;
+      const terminalClosed = closed(started.terminal).then(() => (terminalIsClosed = true));
+      while (!terminalIsClosed) {
+        started.terminal.sendText("x", false);
+        await Promise.race([terminalClosed, new Promise((resolve) => setTimeout(resolve, 500))]);
+      }
+    } finally {
+      fs.rmSync(ended, { force: true });
+    }
   });
 
   test("runs in a new terminal when the previous one was closed by a key just before", async () => {
