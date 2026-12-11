@@ -149,7 +149,7 @@ def test_no_condition_without_parse_include_patterns(tmp_path: Path) -> None:
         ("docs", "docs/sub/guide.md", True),
         ("docs", "guide.md", False),
         ("docs/*.md", "other/__init__.md", True),
-        ("docs/*.md", "other/__init__.robot.md", False),
+        ("docs/*.md", "other/__init__.robot.md", True),
     ],
 )
 def test_the_parse_include_patterns_match_like_robot_framework_from_the_root(

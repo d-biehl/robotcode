@@ -35,7 +35,7 @@ from robotcode.robot.diagnostics.diagnostics_modifier import (
 )
 
 from ..config.model import RobotBaseProfile
-from ..document_formats import is_markdown_file
+from ..document_formats import is_init_file, is_markdown_file
 from ..language_definitions import MARKDOWN_LANGUAGE_ID
 from ..utils import RF_VERSION
 from ..utils.markdown_blocks import RobotBlock, find_robot_blocks, read_markdown_data
@@ -254,8 +254,7 @@ class DocumentsCacheHelper:
         if suffix == ".resource":
             return DocumentType.RESOURCE
         if document.language_id == MARKDOWN_LANGUAGE_ID:
-            # like Robot Framework: `__init__.robot.md` is a suite file
-            return DocumentType.INIT if path.stem.lower() == "__init__" else DocumentType.GENERAL
+            return DocumentType.INIT if is_init_file(path, self.robot_profile) else DocumentType.GENERAL
 
         return DocumentType.UNKNOWN
 

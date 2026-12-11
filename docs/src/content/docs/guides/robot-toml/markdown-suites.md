@@ -123,7 +123,7 @@ Robocop checks and formats Markdown files with its own support for them, which n
 ## Limits
 
 - PyCharm does not support Markdown suites yet.
-- Robot Framework ignores `__init__.robot.md`: it reads the file neither as the initialization file of its folder nor as a suite ([robotframework#5853](https://github.com/robotframework/robotframework/issues/5853)). With `md` in `extensions`, `__init__.md` is the initialization file of its folder.
+- With `robot.md` among the extensions, as by default, RobotCode analyses `__init__.robot.md` as the initialization file of its folder, as the Robot Framework User Guide names initialization files. Robot Framework itself ignores the file because of a bug ([robotframework#5853](https://github.com/robotframework/robotframework/issues/5853)): it reads it neither as the initialization file nor as a suite, so its settings do not apply when the tests run. With `md` in `extensions`, `__init__.md` is the initialization file of its folder for both.
 - Robot Framework 7.5.0 reads Markdown files too, but counts the lines of its code blocks put together instead of the lines of the file, so RobotCode reads Markdown suites and resources only from 7.5.1 on.
 
 ## See also

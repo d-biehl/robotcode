@@ -97,9 +97,17 @@ def parse_include_condition(profile: RobotBaseProfile, root: Path) -> Optional[C
     included = IncludedFiles([_pattern_from_root(p, root) for p in patterns])
 
     def condition(path: Path) -> bool:
-        return path.stem.lower() == "__init__" or bool(included.match(path))
+        return is_init_file(path, profile) or bool(included.match(path))
 
     return condition
+
+
+def is_init_file(path: Path, profile: RobotBaseProfile) -> bool:
+    """Whether the file is the initialization file of its folder: `__init__.` followed by one of Robot Framework's
+    extensions for the profile, as the User Guide names it. Robot Framework itself compares only the name without the
+    last suffix and so skips `__init__.robot.md` (robotframework/robotframework#5853)."""
+    name = path.name.lower()
+    return any(name == f"__init__.{extension}" for extension in _robot_framework_extensions(profile))
 
 
 def is_markdown_file(path: Path) -> bool:

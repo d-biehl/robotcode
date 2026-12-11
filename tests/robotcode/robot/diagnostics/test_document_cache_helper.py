@@ -290,7 +290,7 @@ def _markdown_helper() -> DocumentsCacheHelper:
         workspace=workspace,
         documents_manager=MagicMock(),
         file_watcher_manager=MagicMock(),
-        robot_profile=RobotBaseProfile(extensions="robot:md"),
+        robot_profile=RobotBaseProfile(extensions="robot:md:robot.md:markdown"),
         analysis_config=None,
     )
 
@@ -313,7 +313,7 @@ def _markdown_document(
         ("__init__.md", DocumentType.INIT),
         ("__init__.markdown", DocumentType.INIT),
         ("shop.robot.md", DocumentType.GENERAL),
-        ("__init__.robot.md", DocumentType.GENERAL),
+        ("__init__.robot.md", DocumentType.INIT),
     ],
 )
 def test_markdown_documents_are_typed_by_their_name(tmp_path: Path, name: str, expected: DocumentType) -> None:
