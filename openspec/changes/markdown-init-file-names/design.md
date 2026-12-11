@@ -19,6 +19,7 @@ See proposal.md for the motivation. Two places decide today whether a Markdown f
 
 **Non-Goals:**
 - Discovery, the Test Explorer and runs: files whose name starts with `__init__` hold no tests, since Robot Framework either ignores them or reads them as initialization files, which may not contain tests.
+- The extensions of custom parsers (`parsers` in the robot.toml). Robot Framework adds them to its extension list, and a custom parser can read initialization files with `parse_init`, but `_robot_framework_extensions(profile)` leaves them out (the `TODO` in `document_formats.py`): taking them in means importing the parsers. Here this changes no result, since the language server checks only the Markdown files it serves and `doc lib` loads no custom parsers. Once the extension list includes them, `is_init_file` follows.
 
 ## Decisions
 
