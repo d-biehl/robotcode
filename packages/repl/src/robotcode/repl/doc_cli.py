@@ -26,6 +26,7 @@ from robot.variables.scopes import GlobalVariables
 from robotcode.plugin import Application, OutputFormat, pass_application
 from robotcode.plugin._agent_detection import is_running_in_ai_agent
 from robotcode.plugin.click_helper.types import add_options
+from robotcode.robot.config.model import RobotBaseProfile
 from robotcode.robot.diagnostics.entities import PythonEvaluation
 from robotcode.robot.diagnostics.library_doc import (
     IgnoreEasterEggLibraryWarning,
@@ -36,6 +37,7 @@ from robotcode.robot.diagnostics.library_doc import (
     get_resource_doc_from_resource,
     resolve_robot_variables,
 )
+from robotcode.robot.document_formats import is_init_file
 from robotcode.robot.utils import RF_VERSION
 from robotcode.robot.utils.markdown_docs import anchor_link_resolver, unique_reference_labels
 from robotcode.robot.utils.match import normalize
@@ -68,18 +70,16 @@ else:
 
 if RF_VERSION >= (6, 1):
 
-    def _suite_name_from_source(source: str) -> str:
-        return str(TestSuite.name_from_source(source))
+    def _suite_name_from_source(source: str, extension: str = "") -> str:
+        return str(TestSuite.name_from_source(source, extension))
 
 else:
     from robot.running.builder.parsers import format_name
 
-    def _suite_name_from_source(source: str) -> str:
+    def _suite_name_from_source(source: str, extension: str = "") -> str:
         return str(format_name(source))
 
 
-# Robot Framework recognises a suite initialization file by this name, with any suite file extension
-_INIT_FILE_NAME = "__init__"
 # files with these extensions are resource files only, never suite files
 _RESOURCE_ONLY_EXTENSIONS = {".resource", ".rsrc"}
 
@@ -180,14 +180,14 @@ def _abort(app: Application, messages: List[str]) -> None:
     app.exit(1)
 
 
-def _load_file(path: str, settings: RobotSettings) -> LibraryDoc:
+def _load_file(path: str, settings: RobotSettings, profile: RobotBaseProfile) -> LibraryDoc:
     file = Path(path)
 
-    if file.stem.lower() == _INIT_FILE_NAME and file.suffix.lower() not in _RESOURCE_ONLY_EXTENSIONS:
+    if is_init_file(file, profile):
         # documented as the suite of its directory, as Libdoc documents `__init__.robot`
         suite = _build_suite(path, settings, allow_empty_suite=True)
         name = suite.name
-        if name == _suite_name_from_source(path):
+        if name == _suite_name_from_source(path, file.name[len("__init__.") :]):
             name = _suite_name_from_source(str(file.parent))
         return _suite_doc(suite, path, name)
 
@@ -270,7 +270,7 @@ def _load(
     for lang in language:
         robot_options += ("--language", lang)
 
-    root_folder, _, cmd_options = handle_robot_options(app, robot_options)
+    root_folder, profile, cmd_options = handle_robot_options(app, robot_options)
 
     messages = _RobotMessages()
     # Robot Framework's own console output is replaced by the command's, see `_RobotMessages`
@@ -316,6 +316,7 @@ def _load(
                     result = _load_file(
                         find_file(name, working_dir, base, variables, python_evaluation=_FROM_THE_COMMAND_LINE),
                         settings,
+                        profile,
                     )
                 else:
                     is_library = True

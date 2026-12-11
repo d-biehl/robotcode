@@ -347,6 +347,23 @@ class TestSubcommandsAndTargets:
 
         assert _listed(_ok("doc", "keywords", "keywords.md").stdout) == ["Md Kw"]
 
+    @needs_rf75
+    def test_markdown_suite_initialization_file(self, doc_project: Project) -> None:
+        _write(doc_project.root / "my_suite" / "__init__.robot.md", f"```robotframework\n{INIT_FILE}```\n")
+
+        result = _ok("--format", "json", "doc", "lib", "my_suite/__init__.robot.md")
+
+        doc = json.loads(result.stdout)
+        assert (doc["name"], doc["type"]) == ("My Suite", "SUITE")
+        assert [k["name"] for k in doc["keywords"]] == ["Init Kw"]
+        assert result.stderr == ""
+
+    @needs_rf75
+    def test_init_file_with_an_extension_the_configuration_does_not_register(self, doc_project: Project) -> None:
+        _write(doc_project.root / "my_suite" / "__init__.md", f"```robotframework\n{INIT_KEYWORDS}```\n")
+
+        assert _json("doc", "lib", "my_suite/__init__.md")["type"] == "RESOURCE"
+
     def test_import_arguments(self, doc_project: Project) -> None:
         assert _listed(_ok("doc", "keywords", f"{doc_project.arg_lib}::b").stdout) == ["Mode B Keyword"]
 
