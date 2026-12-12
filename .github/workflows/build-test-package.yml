@@ -283,6 +283,9 @@ jobs:
       - run: npm run lint
         if: always()
 
+      - run: npm run test:textmate
+        if: always()
+
       - name: Verify JetBrains Plugin (released IDE versions)
         if: always()
         working-directory: intellij-client

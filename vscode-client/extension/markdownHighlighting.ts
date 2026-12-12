@@ -25,7 +25,12 @@ const SCOPE_CLASSES: [prefix: string, cssClass: string][] = [
   ["punctuation.definition.expression", "hljs-variable"],
   ["comment", "hljs-comment"],
   ["constant.numeric", "hljs-number"],
+  ["constant.language", "hljs-literal"],
   ["keyword.operator.continue", "hljs-meta"],
+  ["keyword.modifier.bdd-prefix", "hljs-keyword"],
+  ["entity.other.namespace", "hljs-title"],
+  ["entity.other.attribute-name.option", "hljs-attr"],
+  ["support.type", "hljs-type"],
 ];
 
 type Highlight = (code: string, lang: string, attrs: string) => string;

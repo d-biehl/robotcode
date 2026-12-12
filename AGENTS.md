@@ -56,6 +56,8 @@ Use `hatch run test:test` as the default test command. It runs the full Robot Fr
 	- TypeScript/JavaScript linting.
 - `npm test`
 	- VS Code extension tests (`vscode-client/test/`), run in a VS Code that `vscode-test` downloads into `.vscode-test/` with the extension's dependencies. On Linux without a display: `xvfb-run -a npm test`. Debug them with the "Extension Tests" launch configuration or the Extension Test Runner.
+- `npm run test:textmate`
+	- Tests of the TextMate grammars in `syntaxes/` (`tests/textmate/`, Node.js and Shiki, no VS Code). The grammars are generated from `syntaxes/robotframework.tmLanguage.template.json`; regenerate them with `hatch run generate-tmlanguage`.
 - `npm run compile` / `npm run package`
 	- VS Code extension build commands.
 - `npm run docs:dev` / `npm run docs:build` / `npm run docs:preview`

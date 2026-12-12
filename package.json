@@ -2457,6 +2457,7 @@
     "lint-fix": "eslint --fix .",
     "pretest": "npm run compile",
     "test": "vscode-test",
+    "test:textmate": "node --test tests/textmate/",
     "docs:install": "npm -C docs install",
     "docs:dev": "npm -w docs run dev",
     "docs:build": "npm -w docs run build",

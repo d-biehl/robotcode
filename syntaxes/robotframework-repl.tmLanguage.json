@@ -39,7 +39,17 @@
                 }
             },
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
-            "patterns": [ { "include": "#arguments" } ]
+            "patterns": [
+                { "include": "#variable_options" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "variable_options": {
+            "match": "(?<=\\t|  )(separator)(=)",
+            "captures": {
+                "1": { "name": "entity.other.attribute-name.option.robotframework" },
+                "2": { "name": "keyword.operator.assignment.option.robotframework" }
+            }
         },
         "variable_assignment_index": {
             "name": "meta.variable.assign.index.robotframework",
@@ -66,6 +76,7 @@
                 "4": { "name": "keyword.operator.robotframework" }
             },
             "patterns": [
+                { "include": "#variable_type" },
                 { "include": "#escape" },
                 { "include": "#variables" },
                 { "include": "#simple_curly_braces" }
@@ -84,6 +95,7 @@
         "variables": {
             "patterns": [
                 { "include": "#expression_var" },
+                { "include": "#builtin_var" },
                 { "include": "#simple_var" },
                 { "include": "#env_var" }
             ]
@@ -101,6 +113,16 @@
                 { "include": "#expression" }
             ]
         },
+        "builtin_var": {
+            "comment": "built-in constants such as `${TRUE}`, `${EMPTY}` and numbers such as `${42}` or `${0x1F}`",
+            "match": "([$@&]\\{)(?:((?i:empty|space|true|false|none|null))|([+-]?(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\\d[\\d_]*)?\\.?\\d[\\d_]*(?:[eE][+-]?\\d+)?)))(\\})(?!\\[)",
+            "captures": {
+                "1": { "name": "punctuation.definition.variable.begin.robotframework" },
+                "2": { "name": "constant.language.robotframework" },
+                "3": { "name": "constant.numeric.robotframework" },
+                "4": { "name": "punctuation.definition.variable.end.robotframework" }
+            }
+        },
         "embedded_argument": {
             "name": "meta.embedded_argument.robotframework",
             "begin": "[$]\\{",
@@ -110,15 +132,17 @@
             "patterns": [ { "include": "#embedded_argument_key_pair" } ]
         },
         "embedded_argument_key_pair": {
-            "begin": "([^=:}]*)(:)?",
+            "begin": "([^=:}]*)(?:(:) ([^:}]*))?(:)?",
             "end": "(?=\\}| {2}| ?\\t| ?$)",
-            "contentName": "string.unquoted.argument.robotframework",
+            "contentName": "string.regexp.pattern.robotframework",
             "beginCaptures": {
                 "1": {
                     "name": "variable.name.readwrite.robotframework",
                     "patterns": [ { "include": "#variables" } ]
                 },
-                "2": { "name": "keyword.operator.robotframework" }
+                "2": { "name": "punctuation.separator.type.robotframework" },
+                "3": { "name": "support.type.robotframework" },
+                "4": { "name": "punctuation.separator.pattern.robotframework" }
             },
             "patterns": [
                 { "match": "\\\\." },
@@ -146,17 +170,26 @@
                 "2": { "patterns": [ { "include": "#variable_item_access" } ] }
             },
             "patterns": [
+                { "include": "#variable_type" },
                 { "include": "#escape" },
                 { "include": "#variables" },
                 { "include": "#simple_curly_braces" }
             ]
+        },
+        "variable_type": {
+            "comment": "the type of a variable, such as `${count: int}`",
+            "match": "(?<=[^\\s{])(:) ([^{}'\\\"]+?)(?=\\})",
+            "captures": {
+                "1": { "name": "punctuation.separator.type.robotframework" },
+                "2": { "name": "support.type.robotframework" }
+            }
         },
         "variable_item_access": {
             "match": "(\\[)((?:[^\\[\\]\\t ]| (?! )|\\[(?:[^\\[\\]\\t ]| (?! ))*\\])*)(\\])",
             "captures": {
                 "1": { "name": "punctuation.definition.variable.index.begin.robotframework" },
                 "2": {
-                    "name": "string.unquoted.argument.robotframework",
+                    "name": "string.unquoted.argument.item.robotframework",
                     "patterns": [
                         { "include": "#escape" },
                         { "include": "#variables" }
@@ -203,13 +236,13 @@
         "env_key_value_pair": {
             "begin": "([^=}\\s]+(?: [^=}\\s]+)*)(=)?",
             "end": "(?=\\}| {2}| ?\\t| ?$)",
-            "contentName": "string.unquoted.argument.robotframework",
+            "contentName": "string.unquoted.argument.default.robotframework",
             "beginCaptures": {
                 "1": {
                     "name": "variable.name.readwrite.robotframework",
                     "patterns": [ { "include": "#variables" } ]
                 },
-                "2": { "name": "keyword.operator.robotframework" }
+                "2": { "name": "keyword.operator.default.robotframework" }
             },
             "patterns": [ { "include": "#variables" } ]
         },
@@ -245,6 +278,10 @@
                 { "include": "#comment_line" },
                 { "include": "#documentation_setting" },
                 { "include": "#library_setting" },
+                { "include": "#import_setting" },
+                { "include": "#keyword_setting" },
+                { "include": "#tags_setting" },
+                { "include": "#metadata_setting" },
                 { "include": "#other_setting" },
                 { "include": "#unknown_setting" }
             ]
@@ -353,7 +390,10 @@
         "block_statements": {
             "patterns": [
                 { "include": "#testcase_settings" },
+                { "include": "#inline_if_statement" },
+                { "include": "#assigning_inline_if_statement" },
                 { "include": "#control_flow_expression_statements" },
+                { "include": "#while_statement" },
                 { "include": "#for_statement" },
                 { "include": "#except_statement" },
                 { "include": "#control_flow_statements" },
@@ -427,10 +467,24 @@
             "match": "^.*$",
             "name": "comment.block.robotframework"
         },
+        "language_setting": {
+            "comment": "`Language: <name>` before the first section header",
+            "match": "^(?i:language:).*$",
+            "name": "comment.line.configuration.robotframework"
+        },
         "library_setting": {
             "name": "meta.setting.other.robotframework",
-            "begin": "(?i)^(library|knihovna|bibliotheek|biblioteka|kirjasto|bibliothèque|bibliothek|biblioteca|ชุดคำสั่งที่ใช้|бібліотека|библиотека|程序库|函式庫|kütüphane|bibliotek|librarie|libreria|कोड़ प्रतिबिंब संग्रह|thư viện|ライブラリ|라이브러리|المكتبة)(?= {2}| ?\\t| ?$)",
-            "beginCaptures": { "1": { "name": "keyword.control.settings.robotframework" } },
+            "begin": "(?i)^(library|knihovna|bibliotheek|biblioteka|kirjasto|bibliothèque|bibliothek|biblioteca|ชุดคำสั่งที่ใช้|бібліотека|библиотека|程序库|函式庫|kütüphane|bibliotek|librarie|libreria|कोड़ प्रतिबिंब संग्रह|thư viện|ライブラリ|라이브러리|المكتبة)(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "1": { "name": "keyword.control.settings.robotframework" },
+                "3": {
+                    "name": "entity.other.namespace.robotframework",
+                    "patterns": [
+                        { "include": "#escape" },
+                        { "include": "#variables" }
+                    ]
+                }
+            },
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "patterns": [
                 { "include": "#library_alias" },
@@ -439,8 +493,80 @@
         },
         "library_alias": {
             "comment": "`AS` or `WITH NAME` followed by exactly one more cell on the same line, the alias",
-            "match": "( {2}| ?\\t)(\\s*)(AS|WITH NAME)(?=( {2}| ?\\t)\\s*[^\\s#](?:\\S| (?! ))*\\s*((?: {2}| ?\\t)\\s*#.*)?$)",
-            "captures": { "3": { "name": "keyword.control.import.robotframework" } }
+            "match": "( {2}| ?\\t)(\\s*)(AS|WITH NAME)(( {2}| ?\\t)\\s*)([^\\s#](?:\\S| (?! ))*)(?=\\s*((?: {2}| ?\\t)\\s*#.*)?$)",
+            "captures": {
+                "3": { "name": "keyword.control.import.robotframework" },
+                "6": {
+                    "name": "entity.other.namespace.robotframework",
+                    "patterns": [
+                        { "include": "#escape" },
+                        { "include": "#variables" }
+                    ]
+                }
+            }
+        },
+        "import_setting": {
+            "name": "meta.setting.import.robotframework",
+            "begin": "(?i)^(resource|zdroj|resursi|resurssi|ressource|recurso|ไฟล์ที่ใช้|zasób|ресурс|recursos|资源文件|資源文件|kaynak|resurs|resursa|risorsa|संसाधन|tài nguyên|リソース|자료|المورد|variables|proměnná|variabele|varijable|muuttujat|variable|variablen|variável|ชุดตัวแปร|zmienne|змінна|переменные|变量文件|變量文件|değişkenler|variabel|променлива|variabila|variabile|चर|biến số|変数|변수|المتغيرات)(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "1": { "name": "keyword.control.settings.robotframework" },
+                "3": {
+                    "name": "entity.other.namespace.robotframework",
+                    "patterns": [
+                        { "include": "#escape" },
+                        { "include": "#variables" }
+                    ]
+                }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#argument_items" } ]
+        },
+        "keyword_setting": {
+            "name": "meta.setting.keyword.robotframework",
+            "begin": "(?i)^(suite setup|suite teardown|test setup|task setup|test teardown|task teardown|test template|task template|příprava sady|ukončení sady|příprava testu|příprava úlohy|ukončení testu|ukončení úlohy|šablona testu|šablona úlohy|suitevoorbereiding|suite-afronding|testvoorbereiding|taakvoorbereiding|testafronding|taakafronding|testsjabloon|taaksjabloon|suite postavke|test postavke|task postavke|setin alustus|setin alasajo|testin alustus|tehtävän alustus|testin alasajo|tehtävän alasajo|testin malli|tehtävän malli|mise en place de suite|démontage de suite|mise en place de test|mise en place de tâche|démontage de test|modèle de test|modèle de tâche|suitevorbereitung|suitenachbereitung|testvorbereitung|aufgabenvorbereitung|testnachbereitung|aufgabennachbereitung|testvorlage|aufgabenvorlage|configuração da suíte|finalização de suíte|inicialização de teste|inicialização de tarefa|finalização de teste|finalização de tarefa|modelo de teste|modelo de tarefa|inicialização de suíte|กำหนดค่าเริ่มต้นของชุดการทดสอบ|คืนค่าของชุดการทดสอบ|กำหนดค่าเริ่มต้นของการทดสอบ|กำหนดค่าเริ่มต้นของงาน|คืนค่าของการทดสอบ|คืนค่าของงาน|โครงสร้างของการทดสอบ|โครงสร้างของงาน|inicjalizacja zestawu|ukończenie zestawu|inicjalizacja testu|inicjalizacja zadania|ukończenie testu|ukończenie zadania|szablon testu|szablon zadania|налаштування suite|розбірка suite|налаштування тесту|налаштування завдання|розбирання тестy|розбір завдання|тестовий шаблон|шаблон завдання|configuración de la suite|desmontaje de la suite|configuración de prueba|configuración de tarea|desmontaje de la prueba|desmontaje de tareas|plantilla de prueba|plantilla de tareas|инициализация комплекта тестов|завершение комплекта тестов|инициализация теста|инициализация задания|завершение теста|завершение задания|шаблон теста|шаблон задания|用例集启程|用例集终程|用例启程|任务启程|用例终程|任务终程|用例模板|任务模板|測試套啟程|測試套終程|測試啟程|任務啟程|測試終程|任務終程|測試模板|任務模板|takım kurulumu|takım bitişi|test kurulumu|görev kurulumu|test bitişi|görev bitişi|test taslağı|görev taslağı|svit konfigurering|svit nedrivning|test konfigurering|task konfigurering|test nedrivning|task nedrivning|test mall|task mall|първоначални настройки на комплекта|приключване на комплекта|първоначални настройки на тестове|първоначални настройки на задачи|приключване на тестове|приключване на задачи|шаблон за тестове|шаблон за задачи|configurare de suita|configurare de intrerupere|setare de test|configuarare activitate|inrerupere de test|intrerupere activitate|sablon de test|sablon de activitate|configurazione suite|distruzione suite|configurazione test|configurazione attività|distruzione test|distruzione attività|modello test|modello attività|जांच की शुरुवात|परीक्षण कार्य अंत|परीक्षण कार्य प्रारंभ|परीक्षण ढांचा|tiền thiết lập bộ kịch bản kiểm thử|hậu thiết lập bộ kịch bản kiểm thử|tiền thiết lập kịch bản kiểm thử|tiền thiểt lập nhiệm vụ|hậu thiết lập kịch bản kiểm thử|hậu thiết lập nhiệm vụ|mẫu kịch bản kiểm thử|mẫu nhiễm vụ|スイート セットアップ|スイート ティアダウン|テスト セットアップ|タスク セットアップ|テスト ティアダウン|タスク ティアダウン|テスト テンプレート|タスク テンプレート|스위트 설정|스위트 중단|테스트 설정|작업 설정|테스트 중단|작업 중단|테스트 템플릿|작업 템플릿|إعداد المجموعة|تفكيك المجموعة|تهيئة الاختبار|تهيئة المهمة|تفكيك الاختبار|تفكيك المهمة|قالب الاختبار|قالب المهمة)(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "1": { "name": "keyword.control.settings.robotframework" },
+                "3": { "patterns": [ { "include": "#keyword_usage" } ] }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#argument_items" } ]
+        },
+        "tags_setting": {
+            "name": "meta.setting.tags.robotframework",
+            "begin": "(?i)^(test tags|task tags|keyword tags|štítky testů|štítky úloh|štítky klíčových slov|testlabels|taaklabels|actiewoordlabels|test tagovi|task tagovi|keyword tagovi|testin tunnisteet|testin tagit|tehtävän tunnisteet|tehtävän tagit|avainsanan tunnisteet|avainsanan tagit|étiquette de test|étiquette de tâche|etiquette de mot-clé|testmarker|aufgabenmarker|schlüsselwortmarker|etiquetas de testes|etiquetas de tarefas|etiquetas de palavras-chave|กลุ่มของการทดสอบ|กลุ่มของงาน|กลุ่มของคำสั่งเพิ่มเติม|znaczniki testu|znaczniki zadania|znaczniki słowa kluczowego|тестові теги|теги завдань|теги ключових слів|etiquetas de la prueba|etiquetas de las tareas|etiquetas de palabras clave|теги тестов|метки заданий|метки ключевых слов|用例标签|任务标签|关键字标签|測試標籤|任務標籤|關鍵字標籤|test etiketleri|görev etiketleri|anahtar kelime etiketleri|test taggar|arbetsuppgift taggar|nyckelord taggar|етикети за тестове|етикети за задачи|етикети за ключови думи|taguri de test|etichete activitate|etichete metode|tag del test|tag attività|tag parola chiave|जाँचका उपनाम|कार्यका उपनाम|कुंजीशब्द का उपनाम|các nhãn kịch bản kiểm thử|các nhãn nhiệm vụ|các từ khóa nhãn|テスト タグ|タスク タグ|キーワード タグ|테스트 태그|작업 태그|키워드 태그|علامات الاختبار|علامات المهمة|علامات الأوامر|force tags|default tags)(?= {2}| ?\\t| ?$)",
+            "beginCaptures": { "1": { "name": "keyword.control.settings.robotframework" } },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#tag_items" } ]
+        },
+        "metadata_setting": {
+            "name": "meta.setting.metadata.robotframework",
+            "begin": "(?i)^(metadata|metatiedot|méta-donnée|metadaten|metadados|รายละเอียดเพิ่มเติม|metadane|метадані|metadatos|метаданные|元数据|元數據|üstveri|метаданни|metadate|metadati|अधि-आंकड़ा|dữ liệu tham chiếu|メタデータ|메타데이터|البيانات الوصفية)(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "1": { "name": "keyword.control.settings.robotframework" },
+                "3": {
+                    "name": "entity.name.label.metadata.robotframework",
+                    "patterns": [
+                        { "include": "#escape" },
+                        { "include": "#variables" }
+                    ]
+                }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#argument_items" } ]
+        },
+        "tag_items": {
+            "patterns": [
+                { "include": "#escape" },
+                { "include": "#comment" },
+                { "include": "#comment_line" },
+                { "include": "#line_continuation" },
+                { "include": "#tag" }
+            ]
+        },
+        "tag": {
+            "match": "\\S+(?: \\S+)*",
+            "name": "string.unquoted.argument.tag.robotframework",
+            "captures": { "0": { "patterns": [ { "include": "#escape" }, { "include": "#variables" } ] } }
         },
         "other_setting": {
             "name": "meta.setting.other.robotframework",
@@ -460,12 +586,19 @@
             "patterns": [
                 { "include": "#documentation_testcase_settings" },
                 { "include": "#arguments_testcase_setting" },
+                { "include": "#keyword_testcase_settings" },
+                { "include": "#metadata_testcase_settings" },
+                { "include": "#tags_testcase_settings" },
                 { "include": "#other_testcase_settings" }
             ]
         },
         "arguments_testcase_setting": {
-            "begin": "^( {2}|\\t)?(\\s*)(\\[(?i:arguments|argumenty|parameters|argumenti|argumentit|argumente|argumentos|ค่าที่ส่งเข้ามา|аргументи|аргументы|参数|argümanlar|argument|parametri|प्राचल|các đối số|引数|주장|المعطيات)\\])(?= {2}| ?\\t| ?$)",
-            "beginCaptures": { "3": { "name": "keyword.control.settings.robotframework" } },
+            "begin": "^( {2}|\\t)?(\\s*)((\\[)(?i:arguments|argumenty|parameters|argumenti|argumentit|argumente|argumentos|ค่าที่ส่งเข้ามา|аргументи|аргументы|参数|argümanlar|argument|parametri|प्राचल|các đối số|引数|주장|المعطيات)(\\]))(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" }
+            },
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "patterns": [
                 { "include": "#escape" },
@@ -491,22 +624,69 @@
         },
         "documentation_testcase_settings": {
             "name": "meta.testcase_setting.documentation.robotframework",
-            "begin": "^( {2}|\\t)?(\\s)*(\\[(?i:documentation|dokumentace|documentatie|dokumentacija|dokumentaatio|dokumentation|documentação|เอกสาร|dokumentacja|документація|documentación|документация|说明|說明|dokümantasyon|documentazione|प्रलेखन|tài liệu hướng dẫn|ドキュメント|문서|التوثيق)\\])(?= {2}| ?\\t| ?$)",
-            "beginCaptures": { "3": { "name": "keyword.control.settings.documentation.robotframework" } },
+            "begin": "^( {2}|\\t)?(\\s)*((\\[)(?i:documentation|dokumentace|documentatie|dokumentacija|dokumentaatio|dokumentation|documentação|เอกสาร|dokumentacja|документація|documentación|документация|说明|說明|dokümantasyon|documentazione|प्रलेखन|tài liệu hướng dẫn|ドキュメント|문서|التوثيق)(\\]))(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.documentation.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" }
+            },
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "patterns": [ { "include": "#documentation_arguments" } ]
         },
         "other_testcase_settings": {
-            "begin": "^( {2}|\\t)?(\\s*)(\\[.*?\\])(?= {2}| ?\\t| ?$)",
-            "beginCaptures": { "0": { "name": "keyword.control.settings.robotframework" } },
+            "begin": "^( {2}|\\t)?(\\s*)((\\[).*?(\\]))(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" }
+            },
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "patterns": [ { "include": "#arguments" } ]
         },
+        "keyword_testcase_settings": {
+            "begin": "^( {2}|\\t)?(\\s*)((\\[)(?i:setup|teardown|template|příprava|ukončení|šablona|voorbereiding|afronding|sjabloon|postavke|alustus|alasajo|malli|mise en place|démontage|modèle|vorbereitung|nachbereitung|vorlage|inicialização|finalização|modelo|กำหนดค่าเริ่มต้น|คืนค่า|โครงสร้าง|inicjalizacja|ukończenie|szablon|встановлення|cпростовувати пункт за пунктом|шаблон|configuración|desmontaje|plantilla|инициализация|завершение|启程|终程|模板|啟程|終程|kurulum|bitiş|taslak|konfigurering|nedrivning|mall|първоначални настройки|приключване|setare|intrerupere|sablon|configurazione|distruzione|व्यवस्थापना|विमोचन|साँचा|tiền thiết lập|hậu thiết lập|mẫu|セットアップ|ティアダウン|テンプレート|설정|중단|템플릿|إعداد|تفكيك|قالب)(\\]))(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" },
+                "7": { "patterns": [ { "include": "#keyword_usage" } ] }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#argument_items" } ]
+        },
+        "tags_testcase_settings": {
+            "begin": "^( {2}|\\t)?(\\s*)((\\[)(?i:tags|štítky|labels|tagovi|tunnisteet|tagit|étiquette|marker|etiquetas|กลุ่ม|znaczniki|теги|метки|标签|標籤|etiketler|taggar|етикети|etichete|tag|निशान|các thẻ|タグ|태그|العلامات)(\\]))(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#tag_items" } ]
+        },
+        "metadata_testcase_settings": {
+            "begin": "^( {2}|\\t)?(\\s*)((\\[)(?i:metadata|metatiedot|méta-donnée|metadaten|metadados|รายละเอียดเพิ่มเติม|metadane|метадані|metadatos|метаданные|元数据|元數據|üstveri|метаданни|metadate|metadati|अधि-आंकड़ा|dữ liệu tham chiếu|メタデータ|메타데이터|البيانات الوصفية)(\\]))(?:( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.settings.robotframework" },
+                "4": { "name": "punctuation.definition.setting.begin.robotframework" },
+                "5": { "name": "punctuation.definition.setting.end.robotframework" },
+                "7": {
+                    "name": "entity.name.label.metadata.robotframework",
+                    "patterns": [
+                        { "include": "#escape" },
+                        { "include": "#variables" }
+                    ]
+                }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [ { "include": "#argument_items" } ]
+        },
         "keyword_usage": {
             "name": "entity.name.function.keyword-call.robotframework",
-            "match": ".*",
+            "match": "(?:((?i:given|then|when|and|but)) (?=\\S))?(.*)",
             "captures": {
-                "0": {
+                "1": { "name": "keyword.modifier.bdd-prefix.robotframework" },
+                "2": {
                     "patterns": [
                         { "include": "#escape" },
                         { "include": "#variables" }
@@ -531,7 +711,7 @@
         },
         "control_flow_expression_statements": {
             "name": "meta.control-flow-expressions.robotframework",
-            "begin": "^( {2}|\\t)?(\\s*)(IF|ELSE IF|WHILE)(( {2,}| ?\\t)( *)(.*?))?(?= {2}| ?\\t| ?$)",
+            "begin": "^( {2}|\\t)?(\\s*)(IF|ELSE IF)(( {2,}| ?\\t)( *)(.*?))?(?= {2}| ?\\t| ?$)",
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "beginCaptures": {
                 "3": { "name": "keyword.control.flow.robotframework" },
@@ -539,11 +719,102 @@
             },
             "patterns": [ { "include": "#arguments" } ]
         },
+        "inline_if_statement": {
+            "comment": "an `IF` with its condition and the statement of the branch on the same line",
+            "name": "meta.control-flow-expressions.robotframework",
+            "begin": "^( {2}|\\t)?(\\s*)(IF)( {2,}| ?\\t)( *)((?!#)\\S(?:\\S| (?=\\S))*)(?:( {2,}| ?\\t)[ \\t]*(?:(RETURN)|(BREAK|CONTINUE)|(VAR)|((?!#)\\S(?:\\S| (?=\\S))*)))(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.flow.robotframework" },
+                "6": { "patterns": [ { "include": "#expression" } ] },
+                "8": { "name": "keyword.control.flow.return.robotframework" },
+                "9": { "name": "keyword.control.flow.loop.robotframework" },
+                "10": { "name": "keyword.other.var.robotframework" },
+                "11": { "patterns": [ { "include": "#keyword_usage" } ] }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [
+                { "include": "#inline_if_else" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "assigning_inline_if_statement": {
+            "comment": "an inline `IF` that assigns its result to variables, such as `${x} =    IF    $cond    Keyword`",
+            "name": "meta.control-flow-expressions.robotframework",
+            "begin": "^(( {2}| ?\\t)?(\\s*))(([$&@]\\{(?:[^{}]|\\{(?:[^{}]|\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\\})*\\})*\\}((?:\\[(?:[^\\[\\]]|\\[(?:[^\\[\\]]|\\[(?:[^\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])*\\])*\\])*\\])*)( ?=)?( {2}|\\t)(\\s*))+)(IF)( {2,}| ?\\t)( *)((?!#)\\S(?:\\S| (?=\\S))*)(?:( {2,}| ?\\t)[ \\t]*(?:(RETURN)|(BREAK|CONTINUE)|(VAR)|((?!#)\\S(?:\\S| (?=\\S))*)))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "4": { "patterns": [ { "include": "#variable_assignment" } ] },
+                "10": { "name": "keyword.control.flow.robotframework" },
+                "13": { "patterns": [ { "include": "#expression" } ] },
+                "15": { "name": "keyword.control.flow.return.robotframework" },
+                "16": { "name": "keyword.control.flow.loop.robotframework" },
+                "17": { "name": "keyword.other.var.robotframework" },
+                "18": { "patterns": [ { "include": "#keyword_usage" } ] }
+            },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [
+                { "include": "#inline_if_else" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "inline_if_else": {
+            "comment": "`ELSE IF` with its condition or `ELSE` of an inline `IF`, and the statement of the branch",
+            "patterns": [
+                {
+                    "begin": "( {2,}| ?\\t)[ \\t]*(ELSE IF)( {2,}| ?\\t)[ \\t]*((?!#)\\S(?:\\S| (?=\\S))*)(?:( {2,}| ?\\t)[ \\t]*(?:(RETURN)|(BREAK|CONTINUE)|(VAR)|((?!#)\\S(?:\\S| (?=\\S))*)))?(?= {2}| ?\\t| ?$)",
+                    "end": "(?=( {2,}| ?\\t)[ \\t]*ELSE(?: IF)?(?= {2}| ?\\t| ?$))|$",
+                    "beginCaptures": {
+                        "2": { "name": "keyword.control.flow.robotframework" },
+                        "4": { "patterns": [ { "include": "#expression" } ] },
+                        "6": { "name": "keyword.control.flow.return.robotframework" },
+                        "7": { "name": "keyword.control.flow.loop.robotframework" },
+                        "8": { "name": "keyword.other.var.robotframework" },
+                        "9": { "patterns": [ { "include": "#keyword_usage" } ] }
+                    },
+                    "patterns": [ { "include": "#argument_items" } ]
+                },
+                {
+                    "begin": "( {2,}| ?\\t)[ \\t]*(ELSE)(?:( {2,}| ?\\t)[ \\t]*(?:(RETURN)|(BREAK|CONTINUE)|(VAR)|((?!#)\\S(?:\\S| (?=\\S))*)))?(?= {2}| ?\\t| ?$)",
+                    "end": "(?=( {2,}| ?\\t)[ \\t]*ELSE(?: IF)?(?= {2}| ?\\t| ?$))|$",
+                    "beginCaptures": {
+                        "2": { "name": "keyword.control.flow.robotframework" },
+                        "4": { "name": "keyword.control.flow.return.robotframework" },
+                        "5": { "name": "keyword.control.flow.loop.robotframework" },
+                        "6": { "name": "keyword.other.var.robotframework" },
+                        "7": { "patterns": [ { "include": "#keyword_usage" } ] }
+                    },
+                    "patterns": [ { "include": "#argument_items" } ]
+                }
+            ]
+        },
+        "while_statement": {
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "name": "meta.control-flow-expressions.robotframework",
+            "begin": "^( {2}|\\t)?(\\s*)(WHILE)(( {2,}| ?\\t)( *)(.*?))?(?= {2}| ?\\t| ?$)",
+            "beginCaptures": {
+                "3": { "name": "keyword.control.flow.robotframework" },
+                "4": { "patterns": [ { "include": "#expression" } ] }
+            },
+            "patterns": [
+                { "include": "#while_options" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "while_options": {
+            "match": "(?<=\\t|  )(limit|on_limit_message|on_limit)(=)",
+            "captures": {
+                "1": { "name": "entity.other.attribute-name.option.robotframework" },
+                "2": { "name": "keyword.operator.assignment.option.robotframework" }
+            }
+        },
         "control_flow_statements": {
             "name": "meta.control-flow-statements.robotframework",
-            "begin": "^( {2}|\\t)?(\\s*)(GROUP|END|ELSE|TRY|FINALLY|BREAK|CONTINUE|RETURN)(?= {2}| ?\\t| ?$)",
+            "begin": "^( {2}|\\t)?(\\s*)(?:(GROUP|END|ELSE|TRY|FINALLY)|(RETURN)|(BREAK|CONTINUE))(?= {2}| ?\\t| ?$)",
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
-            "beginCaptures": { "3": { "name": "keyword.control.flow.robotframework" } },
+            "beginCaptures": {
+                "3": { "name": "keyword.control.flow.robotframework" },
+                "4": { "name": "keyword.control.flow.return.robotframework" },
+                "5": { "name": "keyword.control.flow.loop.robotframework" }
+            },
             "patterns": [ { "include": "#arguments" } ]
         },
         "for_statement": {
@@ -552,16 +823,34 @@
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "beginCaptures": { "3": { "name": "keyword.control.flow.robotframework" } },
             "patterns": [
+                { "include": "#for_values_with_options" },
                 { "include": "#for_values" },
                 { "include": "#argument_items" }
             ]
         },
         "for_values": {
-            "comment": "the first `IN`, `IN RANGE`, `IN ENUMERATE` or `IN ZIP` of a `FOR`, all cells after it are values",
-            "begin": "( {2}| ?\\t)(\\s*)(IN(?: RANGE| ENUMERATE| ZIP)?)(?= {2}| ?\\t| ?$)",
+            "comment": "the first `IN` or `IN RANGE` of a `FOR`, all cells after it are values",
+            "begin": "( {2}| ?\\t)(\\s*)(IN(?: RANGE)?)(?= {2}| ?\\t| ?$)",
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "beginCaptures": { "3": { "name": "keyword.operator.for.robotframework" } },
             "patterns": [ { "include": "#argument_items" } ]
+        },
+        "for_values_with_options": {
+            "comment": "the values of a `FOR` after `IN ENUMERATE` or `IN ZIP`, which take options",
+            "begin": "( {2}| ?\\t)(\\s*)(IN ENUMERATE|IN ZIP)(?= {2}| ?\\t| ?$)",
+            "beginCaptures": { "3": { "name": "keyword.operator.for.robotframework" } },
+            "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
+            "patterns": [
+                { "include": "#for_options" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "for_options": {
+            "match": "(?<=\\t|  )(start|mode|fill)(=)",
+            "captures": {
+                "1": { "name": "entity.other.attribute-name.option.robotframework" },
+                "2": { "name": "keyword.operator.assignment.option.robotframework" }
+            }
         },
         "except_statement": {
             "name": "meta.control-flow-statements.robotframework",
@@ -569,6 +858,7 @@
             "end": "^(?!(\\s*(\\.\\.\\.((( {2}| ?\\t)\\s*\\S.*)|(\\s*))?$))|(\\s*#.*$)|(\\s*$))",
             "beginCaptures": { "3": { "name": "keyword.control.flow.robotframework" } },
             "patterns": [
+                { "include": "#except_options" },
                 { "include": "#except_variable" },
                 { "include": "#argument_items" }
             ]
@@ -580,6 +870,13 @@
             "beginCaptures": { "3": { "name": "keyword.control.import.robotframework" } },
             "patterns": [ { "include": "#argument_items" } ]
         },
+        "except_options": {
+            "match": "(?<=\\t|  )(type)(=)",
+            "captures": {
+                "1": { "name": "entity.other.attribute-name.option.robotframework" },
+                "2": { "name": "keyword.operator.assignment.option.robotframework" }
+            }
+        },
         "var_statement": {
             "name": "meta.var-statement.robotframework",
             "begin": "^( {2}|\\t)?(\\s*)(VAR)(( {2}|\\t)+(\\S.*?))?(?= {2}| ?\\t| ?$)",
@@ -588,7 +885,17 @@
                 "3": { "name": "keyword.other.var.robotframework" },
                 "4": { "patterns": [ { "include": "#variable_assignment" } ] }
             },
-            "patterns": [ { "include": "#arguments" } ]
+            "patterns": [
+                { "include": "#var_options" },
+                { "include": "#argument_items" }
+            ]
+        },
+        "var_options": {
+            "match": "(?<=\\t|  )(scope|separator)(=)",
+            "captures": {
+                "1": { "name": "entity.other.attribute-name.option.robotframework" },
+                "2": { "name": "keyword.operator.assignment.option.robotframework" }
+            }
         },
         "line_continuation": {
             "match": "^(\\s*)(\\.\\.\\.)(?= {2}| ?\\t| ?$)",

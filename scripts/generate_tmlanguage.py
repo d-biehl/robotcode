@@ -1,6 +1,6 @@
 from pathlib import Path
 from string import Template
-from typing import Dict, List, Type, cast
+from typing import Dict, List, Tuple, Type, cast
 
 from robot.conf.languages import Language
 from robot.utils import normalize
@@ -105,6 +105,48 @@ for k in get_available_languages():
                 if getattr(lang, attribute) == new_term and old_term.lower() not in terms:
                     terms.append(old_term.lower())
 
+
+def setting_terms(*attributes: str, english: Tuple[str, ...] = ()) -> List[str]:
+    """Lower case names of settings in all languages, with the deprecated ones that are still accepted."""
+    terms: List[str] = []
+    for k in get_available_languages():
+        lang = Language.from_name(k)
+        for attribute in attributes:
+            value = getattr(lang, attribute, None)
+            if value and value.lower() not in terms:
+                terms.append(value.lower())
+            if RF_VERSION >= (7, 5):
+                for old_term, (new_term, _) in lang.deprecations.items():
+                    if value == new_term and old_term.lower() not in terms:
+                        terms.append(old_term.lower())
+    for term in english:
+        if term not in terms:
+            terms.append(term)
+    return terms
+
+
+resource_setting = setting_terms("resource_setting")
+variables_setting = setting_terms("variables_setting")
+metadata_setting = setting_terms("metadata_setting")
+keyword_settings = setting_terms(
+    "suite_setup_setting",
+    "suite_teardown_setting",
+    "test_setup_setting",
+    "task_setup_setting",
+    "test_teardown_setting",
+    "task_teardown_setting",
+    "test_template_setting",
+    "task_template_setting",
+)
+tags_settings = setting_terms(
+    "test_tags_setting", "task_tags_setting", "keyword_tags_setting", english=("force tags", "default tags")
+)
+keyword_testcase_settings = setting_terms("setup_setting", "teardown_setting", "template_setting")
+tags_setting = setting_terms("tags_setting")
+# Only English BDD prefixes: Robot Framework accepts the prefixes of other languages only in files that enable
+# the language, and some of them, such as `A`, `E` or `Dan`, start many English keyword names.
+bdd_prefixes = sorted(Language.from_name("en").bdd_prefixes, key=lambda prefix: (-len(prefix), prefix.lower()))
+
 # Terms of older Robot Framework versions that newer versions no longer accept. RobotCode supports these
 # versions, so the grammar keeps the terms.
 for old_term, terms in (
@@ -125,6 +167,14 @@ headers = {
     "documentation_setting": "|".join(documentation_setting),
     "library_setting": "|".join(library_setting),
     "arguments_setting": "|".join(arguments_setting),
+    "resource_setting": "|".join(resource_setting),
+    "variables_setting": "|".join(variables_setting),
+    "metadata_setting": "|".join(metadata_setting),
+    "keyword_settings": "|".join(keyword_settings),
+    "tags_settings": "|".join(tags_settings),
+    "keyword_testcase_settings": "|".join(keyword_testcase_settings),
+    "tags_setting": "|".join(tags_setting),
+    "bdd_prefixes": "|".join(prefix.lower() for prefix in bdd_prefixes),
 }
 
 # lines that continue a setting, test, task or keyword: `...` continuations, comments and empty lines
@@ -149,6 +199,7 @@ suite = {
                 "keywords_section",
                 "comments_section",
                 "section",
+                "language_setting",
                 "block_comment",
             )
         )
@@ -158,6 +209,7 @@ suite = {
     "file_types": json_lines('"robotframework"', '"robot"'),
     "aliases": json_lines('"robot"', '"robotframework"'),
 }
+
 
 # Markdown lists and block quotes consume their prefix before the code block content is matched, so the
 # grammar for the Markdown code block injection also matches right after that prefix and continues blocks
